@@ -493,7 +493,7 @@ window.chargerTuilesDashboard = chargerTuilesDashboard;
 
 async function chargerDemandesInfoDashboard(){
   const el=document.getElementById('dash-demandes-info'); if(!el) return;
-  let rows=[]; try{ rows=await API.demandesInfo({}); }catch(e){ el.innerHTML=`<div style="font-size:13px;color:var(--danger);padding:6px 0">Erreur : ${esc(e.message)}</div>`; return; }
+  let rows=[]; try{ rows=await API.demandesInfo({limit:60}); }catch(e){ el.innerHTML=`<div style="font-size:13px;color:var(--danger);padding:6px 0">Erreur : ${esc(e.message)}</div>`; return; }
   rows=(rows||[]).filter(d=>!d.essai_interne).sort((a,b)=>(b.id||0)-(a.id||0)).slice(0,6);
   if(!rows.length){ el.innerHTML=`<div style="font-size:13px;color:var(--text3);padding:6px 0">${TR('Aucune demande.')}</div>`; return; }
   el.innerHTML=`<div class="table-wrap"><table class="t">

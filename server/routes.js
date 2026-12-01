@@ -3289,23 +3289,15 @@ router.get('/commandes', async (req, res) => {
          (cmd.informations ILIKE '%avoir%') AS est_avoir,
          (SELECT COUNT(*) FROM commande_notes n WHERE n.commande_id=cmd.id)::int AS notes_count,
          (SELECT n.texte FROM commande_notes n WHERE n.commande_id=cmd.id ORDER BY n.created_at DESC LIMIT 1) AS derniere_note,
-         c.nom AS client_nom, c.ville AS client_ville, c.edi AS client_edi,
-         CASE WHEN cmd.origine='showroom' THEN NULL ELSE ROW_NUMBER() OVER (
-           PARTITION BY EXTRACT(YEAR FROM cmd.date_commande::date), (cmd.origine IS NOT DISTINCT FROM 'showroom')
-           ORDER BY cmd.date_commande ASC NULLS LAST, cmd.id ASC
-         ) END AS num_annuel`
+         c.nom AS client_nom, c.ville AS client_ville, c.edi AS client_edi`
       : `cmd.*, c.nom AS client_nom, c.ville AS client_ville,
          (SELECT json_agg(json_build_object('d', l.designation, 'q', l.quantite) ORDER BY l.ordre, l.id) FROM commandes_lignes l WHERE l.commande_id=cmd.id) AS lignes_resume,
          (SELECT json_agg(json_build_object('id', cs.id, 'n', cs.numero_bc, 'e', cs.etape) ORDER BY cs.id) FROM commandes_suede cs
            WHERE cs.devis_pennylane IS NOT NULL AND NULLIF(cmd.bdc,'') IS NOT NULL
              AND upper(regexp_replace(cs.devis_pennylane, '[^A-Za-z0-9]', '', 'g')) = upper(regexp_replace(cmd.bdc, '[^A-Za-z0-9]', '', 'g'))) AS po_suede,
          (SELECT COUNT(*) FROM documents_signes ds WHERE ds.objet='commande' AND ds.objet_id=cmd.id)::int AS nb_confirmations,
-         c.edi AS client_edi, cmd.facture_paiement_statut, cmd.facture_date_echeance,
-         CASE WHEN cmd.origine='showroom' THEN NULL ELSE ROW_NUMBER() OVER (
-           PARTITION BY EXTRACT(YEAR FROM cmd.date_commande::date), (cmd.origine IS NOT DISTINCT FROM 'showroom')
-           ORDER BY cmd.date_commande ASC NULLS LAST, cmd.id ASC
-         ) END AS num_annuel`;
-    let sql = `SELECT ${fields} FROM commandes cmd LEFT JOIN clients c ON c.id = cmd.client_id`;
+         c.edi AS client_edi, cmd.facture_paiement_statut, cmd.facture_date_echeance`;
+    const FROM = `FROM commandes cmd LEFT JOIN clients c ON c.id = cmd.client_id`;
     const conds = [], p = [];
     let idx = 0;
     // Filtre pays : utilisateur avec pays défini → voit uniquement ses commandes
@@ -3348,14 +3340,30 @@ router.get('/commandes', async (req, res) => {
     } else if (req.query.type === 'accessoire') {
       conds.push(`(NOT ${FAUTEUIL_EXPR})`);
     }
-    if (conds.length) sql += ' WHERE ' + conds.join(' AND ');
-    sql += ' ORDER BY cmd.date_commande DESC NULLS LAST, cmd.id DESC';
-    let rows = await db.all(sql, p);
-    rows = rows.map(r => ({ ...r, statut_calc: statutCommande(r) }));
-    const total = rows.length;
+    const WHERE = conds.length ? ' WHERE ' + conds.join(' AND ') : '';
+    // Pagination côté base : n° annuel et tri calculés sur l'ensemble filtré, puis les champs « lourds »
+    // (lignes, PO Suède, notes…) uniquement pour la page demandée (le tableau de bord n'en affiche que 8).
     const pp = Math.min(parseInt(per_page) || 100, 500);
-    const startIdx = (Math.max(parseInt(page) || 1, 1) - 1) * pp;
-    res.json({ total, page: parseInt(page) || 1, per_page: pp, rows: rows.slice(startIdx, startIdx + pp) });
+    const pg = Math.max(parseInt(page) || 1, 1);
+    const nP = p.length;
+    const sql = `WITH page AS (
+        SELECT cmd.id,
+          CASE WHEN cmd.origine='showroom' THEN NULL ELSE ROW_NUMBER() OVER (
+            PARTITION BY EXTRACT(YEAR FROM cmd.date_commande::date), (cmd.origine IS NOT DISTINCT FROM 'showroom')
+            ORDER BY cmd.date_commande ASC NULLS LAST, cmd.id ASC) END AS num_annuel,
+          COUNT(*) OVER () AS _total,
+          cmd.date_commande AS _d
+        ${FROM}${WHERE}
+        ORDER BY cmd.date_commande DESC NULLS LAST, cmd.id DESC
+        LIMIT $${nP + 1} OFFSET $${nP + 2})
+      SELECT ${fields}, page.num_annuel, page._total
+      FROM page JOIN commandes cmd ON cmd.id = page.id LEFT JOIN clients c ON c.id = cmd.client_id
+      ORDER BY page._d DESC NULLS LAST, cmd.id DESC`;
+    let rows = await db.all(sql, [...p, pp, (pg - 1) * pp]);
+    let total = rows.length ? parseInt(rows[0]._total) || 0 : null;
+    if (total == null) total = parseInt((await db.get(`SELECT COUNT(*)::int AS n ${FROM}${WHERE}`, p)).n) || 0;
+    rows = rows.map(({ _total, ...r }) => ({ ...r, statut_calc: statutCommande(r) }));
+    res.json({ total, page: pg, per_page: pp, rows });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
