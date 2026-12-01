@@ -8579,6 +8579,11 @@ async function _alerteSansFiche(p) {
 // Offre d'essai : conditions particulières (description Pennylane de la référence ESSAI-…) + durée (ESSAI-15 → 15 j, 30 j max)
 async function _majEssaiPret(row, d) {
   if (!row || !d) return;
+  if (d.date_depart !== undefined) {
+    const dd = /^\d{4}-\d{2}-\d{2}$/.test(String(d.date_depart || '').slice(0, 10)) ? String(d.date_depart).slice(0, 10) : null;
+    const r1 = await db.run('UPDATE prets SET date_depart=$1 WHERE id=$2 RETURNING date_depart', [dd, row.id]);
+    if (r1) Object.assign(row, r1);
+  }
   if (d.duree_mois !== undefined) {
     const m = [3, 6].includes(parseInt(d.duree_mois, 10)) ? parseInt(d.duree_mois, 10) : null;
     const r2 = await db.run('UPDATE prets SET duree_mois=$1 WHERE id=$2 RETURNING duree_mois', [m, row.id]);

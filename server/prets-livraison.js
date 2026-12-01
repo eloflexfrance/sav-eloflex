@@ -32,7 +32,7 @@ function finDuPret(p, debut) {
     const m = [3, 6].includes(+p.duree_mois) ? +p.duree_mois : 3, j = d.getUTCDate();
     d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + m);
     d.setUTCDate(Math.min(j, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()));
-  } else d.setUTCDate(d.getUTCDate() + (+p.duree_essai ? Math.min(30, +p.duree_essai) : 30));
+  } else d.setUTCDate(d.getUTCDate() + 30);   // Essai court (offre 15-30 j) : retour prévisionnel à 30 jours minimum
   return d.toISOString().slice(0, 10);
 }
 function materiel(p) {

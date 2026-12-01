@@ -9754,11 +9754,12 @@ async function modalPret(id, prefillClientId){
         <div style="font-size:12px;color:var(--text3);margin-top:5px"><i class="ti ti-info-circle" style="font-size:13px;margin-right:2px;color:var(--accent)"></i>${TR('Renseignez le n° de série du fauteuil : le prêt est alors rattaché à l’unité dans le Parc démo (détenteur et échéance suivis automatiquement).')}</div>
         <div style="text-align:right;font-size:14px;margin-top:6px">${TR('Total HT')} : <b id="pret-total">0,00 €</b></div>
       </div>
-      <div class="grid-2">
-        <div class="form-group"><label class="form-label">${p.date_livraison_effective?TR('Début du prêt (livraison effective)'):TR('Début du prêt prévisionnel (≈ livraison)')}</label><input class="form-input" id="pret-remise" type="date" value="${(p.date_remise||'').slice(0,10)||today}" onchange="pretMajRetour(true)"></div>
+      <div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))">
+        <div class="form-group"><label class="form-label">${TR('Date de départ (expédition)')}</label><input class="form-input" id="pret-depart" type="date" value="${(p.date_depart||'').slice(0,10)}" onchange="pretMajRetour(true)"></div>
+        <div class="form-group"><label class="form-label">${p.date_livraison_effective?TR('Début du prêt (livraison effective)'):TR('Début du prêt (≈ livraison)')}</label><input class="form-input" id="pret-remise" type="date" value="${(p.date_remise||'').slice(0,10)||today}" onchange="pretMajRetour(true)"></div>
         <div class="form-group"><label class="form-label">${p.date_livraison_effective?TR('Date de retour prévue'):TR('Retour prévu (prévisionnel)')}</label><input class="form-input" id="pret-retour" type="date" value="${(p.date_retour_prevue||'').slice(0,10)}"></div>
       </div>
-      <div style="font-size:12px;color:var(--text3);margin:-6px 0 10px"><i class="ti ti-info-circle" style="color:var(--accent)"></i> ${TR('Le prêt démarre à la livraison effective (7 à 10 jours ouvrés après signature) : confirmez-la ci-dessous, les dates seront recalculées.')}</div>
+      <div style="font-size:12px;color:var(--text3);margin:-6px 0 10px"><i class="ti ti-info-circle" style="color:var(--accent)"></i> ${TR('Essai court (offre 15-30 j) : retour prévisionnel = date de départ + 30 jours minimum (à défaut, début du prêt + 30 j). Le prêt démarre à la livraison effective : une fois confirmée ci-dessous, le retour est recalculé (livraison + 30 j).')}</div>
       ${id?`<div class="card" style="padding:12px 14px;margin:0 0 12px;border:1px solid var(--border-s)">
         <div style="font-weight:700;margin-bottom:8px"><i class="ti ti-truck-delivery" style="color:var(--accent)"></i> ${TR('Expédition et livraison')}</div>
         <div style="display:grid;grid-template-columns:140px 1fr 160px;gap:8px">
@@ -9825,12 +9826,15 @@ window.pretMajTotal = pretMajTotal;
 // force=true (changement de date de remise) recalcule ; sinon ne remplit que si vide.
 function pretMajRetour(force){
   const f = gv('pret-formule'); const remise = gv('pret-remise'); const ret = $('pret-retour');
-  if(!ret || !remise || !(force || !ret.value)) return;
-  const d = new Date(remise+'T12:00:00'); if(isNaN(d)) return;
+  // Essai court : base = date de départ (expédition) tant que la livraison effective n'est pas confirmée
+  const livEff = gv('pret-liv-eff'), depart = gv('pret-depart');
+  const base = (f !== 'long_terme' && !livEff && depart) ? depart : remise;
+  if(!ret || !base || !(force || !ret.value)) return;
+  const d = new Date(base+'T12:00:00'); if(isNaN(d)) return;
   if(f==='long_terme'){
     const m = parseInt(gv('pret-duree-mois'),10) || 3, j = d.getDate();
     d.setDate(1); d.setMonth(d.getMonth()+m); d.setDate(Math.min(j, new Date(d.getFullYear(), d.getMonth()+1, 0).getDate()));
-  } else d.setDate(d.getDate() + (Math.min(30, parseInt(gv('pret-duree'),10) || 30)));
+  } else d.setDate(d.getDate() + 30);   // offre 15-30 j : 30 jours minimum
   ret.value = d.toISOString().slice(0,10);
 }
 window.pretMajRetour = pretMajRetour;
@@ -10044,6 +10048,7 @@ async function savePret(){
     livraison_adresse: livAutre ? (gv('pret-liv-adresse')||null) : null,
     designation: (articles[0]&&articles[0].designation)||null, num_serie: (articles[0]&&articles[0].num_serie)||null,
     date_remise: gv('pret-remise')||null, date_retour_prevue: gv('pret-retour')||null,
+    date_depart: gv('pret-depart')||null,
     observations: gv('pret-obs')||null,
     conditions_essai: gv('pret-conditions')||null,
     duree_essai: gv('pret-duree')||null,

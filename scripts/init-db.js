@@ -243,6 +243,8 @@ async function initDB() {
     await client.query(`ALTER TABLE prets ADD COLUMN IF NOT EXISTS dernier_rappel TIMESTAMPTZ`);
     // Lien vers la commande créée automatiquement dans le Suivi (prêt + contrat-cadre signés)
     await client.query(`ALTER TABLE prets ADD COLUMN IF NOT EXISTS commande_id INTEGER`);
+    // Date de départ (expédition) du fauteuil de prêt : base du retour prévisionnel de l'essai court
+    await client.query(`ALTER TABLE prets ADD COLUMN IF NOT EXISTS date_depart DATE`);
     // Garde-fou : neutralise d'éventuelles dates au format "Wed Aug 19" (bug corrigé) qui cassent le Suivi
     try { await client.query(`UPDATE commandes SET date_commande=NULL WHERE date_commande ~ '^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) '`); } catch(e) {}
 
