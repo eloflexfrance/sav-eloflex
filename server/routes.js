@@ -3116,7 +3116,8 @@ router.get('/transferts', async (req, res) => {
   try {
     const list = await db.all(`
       SELECT tr.*, f.modele, f.serie,
-        cd.nom AS client_depart_nom, ca.nom AS client_arrivee_nom
+        cd.nom AS client_depart_nom, ca.nom AS client_arrivee_nom,
+        (SELECT COUNT(*)::int FROM transferts_documents d WHERE d.transfert_id=tr.id) AS nb_documents
       FROM transferts_fauteuils tr
       LEFT JOIN fauteuils f ON f.id=tr.fauteuil_id
       LEFT JOIN clients cd ON cd.id=tr.client_depart_id
@@ -3164,6 +3165,7 @@ router.post('/transferts', async (req, res) => {
         [client_arrivee_id, fauteuil_id]);
     }
 
+    await _majTransfertTransport(r, req.body);
     res.status(201).json(r);
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -3184,6 +3186,7 @@ router.put('/transferts/:id', async (req, res) => {
        transporteur||null, num_suivi||null, statut||'En préparation', notes||null, req.params.id]
     );
 
+    await _majTransfertTransport(r, req.body);
     // Si le statut passe à "Arrivé" (transition), rattacher le fauteuil au nouveau distributeur
     if (statut === 'Arrivé' && before?.statut !== 'Arrivé') {
       await db.run('UPDATE fauteuils SET client_id=$1, updated_at=NOW() WHERE id=$2',
@@ -3192,6 +3195,119 @@ router.put('/transferts/:id', async (req, res) => {
 
     res.json(r);
   } catch(e) { res.status(500).json({ error: e.message }); }
+});
+
+// Champs de la réservation transporteur (référence DSV, créneau d'enlèvement, livraison estimée)
+async function _majTransfertTransport(r, b) {
+  if (!r || !b) return;
+  const champs = ['reference_transport', 'date_livraison_estimee', 'creneau_enlevement'].filter(k => Object.prototype.hasOwnProperty.call(b, k));
+  if (!champs.length) return;
+  const sets = champs.map((k, i) => `${k}=$${i + 2}`).join(', ');
+  const r2 = await db.run(`UPDATE transferts_fauteuils SET ${sets} WHERE id=$1 RETURNING ${champs.join(', ')}`, [r.id, ...champs.map(k => (b[k] == null || b[k] === '') ? null : String(b[k]).slice(0, 200))]);
+  if (r2) Object.assign(r, r2);
+}
+
+// ── Documents du transporteur (bon de transport, étiquette) ──
+router.get('/transferts/:id/documents', async (req, res) => {
+  try { res.json(await db.all('SELECT id, nom, type, octet_length(data)::int AS taille, created_at FROM transferts_documents WHERE transfert_id=$1 ORDER BY id', [req.params.id])); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+router.get('/transferts/:id/documents/:docId', async (req, res) => {
+  try {
+    const d = await db.get('SELECT nom, type, data FROM transferts_documents WHERE id=$1 AND transfert_id=$2', [req.params.docId, req.params.id]);
+    if (!d) return res.status(404).json({ error: 'Document introuvable' });
+    res.setHeader('Content-Type', d.type || 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(d.nom || 'document.pdf')}"`);
+    res.send(d.data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+router.post('/transferts/:id/documents', async (req, res) => {
+  try {
+    const t = await db.get('SELECT id FROM transferts_fauteuils WHERE id=$1', [req.params.id]);
+    if (!t) return res.status(404).json({ error: 'Transfert introuvable' });
+    const fichiers = Array.isArray((req.body || {}).fichiers) ? req.body.fichiers : [];
+    const ajoutes = [];
+    for (const f of fichiers.slice(0, 6)) {
+      const buf = Buffer.from(String(f.base64 || '').replace(/^data:[^,]+,/, ''), 'base64');
+      if (!buf.length || buf.length > 8 * 1024 * 1024) continue;
+      const r = await db.run('INSERT INTO transferts_documents (transfert_id, nom, type, data) VALUES ($1,$2,$3,$4) RETURNING id, nom',
+        [t.id, String(f.nom || 'document.pdf').slice(0, 150), f.type || 'application/pdf', buf]);
+      ajoutes.push(r);
+    }
+    res.json({ ok: true, ajoutes });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+router.delete('/transferts/:id/documents/:docId', async (req, res) => {
+  try { await db.run('DELETE FROM transferts_documents WHERE id=$1 AND transfert_id=$2', [req.params.docId, req.params.id]); res.json({ ok: true }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ── Mail au distributeur : enlèvement / expédition DSV, avec bon de transport + étiquette en pièces jointes ──
+function _lienSuiviSrv(transporteur, n) {
+  const t = String(transporteur || '').toLowerCase(), q = encodeURIComponent(String(n || '').trim());
+  if (!q) return '';
+  if (t.includes('dsv')) return `https://www.dsv.com/mydsv/tracking-public/?refNumber=${q}&language_region=fr-FR_FR`;
+  if (t.includes('ups')) return `https://www.ups.com/track?loc=fr_FR&tracknum=${q}`;
+  if (t.includes('chrono')) return `https://www.chronopost.fr/tracking-no-cms/suivi-page?listeNumerosLT=${q}`;
+  if (t.includes('poste') || t.includes('colissimo')) return `https://www.laposte.fr/outils/suivre-vos-envois?code=${q}`;
+  return `https://t.17track.net/fr#nums=${q}`;
+}
+router.post('/transferts/:id/mail', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const t = await db.get(`SELECT tr.*, f.modele, f.serie, cd.nom AS dep_nom, cd.email AS dep_email, cd.contact AS dep_contact,
+        cd.adresse AS dep_adresse, cd.cp AS dep_cp, cd.ville AS dep_ville, ca.nom AS arr_nom, ca.email AS arr_email, ca.contact AS arr_contact,
+        ca.adresse AS arr_adresse, ca.cp AS arr_cp, ca.ville AS arr_ville
+      FROM transferts_fauteuils tr LEFT JOIN fauteuils f ON f.id=tr.fauteuil_id
+      LEFT JOIN clients cd ON cd.id=tr.client_depart_id LEFT JOIN clients ca ON ca.id=tr.client_arrivee_id WHERE tr.id=$1`, [req.params.id]);
+    if (!t) return res.status(404).json({ error: 'Transfert introuvable' });
+    const eloflex = n => /eloflex/i.test(String(n || ''));
+    // Retour vers Eloflex : le mail va au distributeur chez qui le fauteuil est enlevé ; sinon au distributeur qui le reçoit
+    const retour = eloflex(t.arr_nom) && !eloflex(t.dep_nom);
+    const distrib = retour ? { nom: t.dep_nom, email: t.dep_email, contact: t.dep_contact } : { nom: t.arr_nom, email: t.arr_email, contact: t.arr_contact };
+    const dest = String(b.email || distrib.email || '').trim();
+    const docs = await db.all('SELECT id, nom, type, data FROM transferts_documents WHERE transfert_id=$1 ORDER BY id', [t.id]);
+    const fr = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(v || ''); };
+    const lien = _lienSuiviSrv(t.transporteur, t.num_suivi);
+    const ligne = (k, v) => v ? `<tr><td style="padding:6px 12px;color:#666;font-size:13px;width:170px;vertical-align:top">${k}</td><td style="padding:6px 12px;font-size:14px;color:#1F3A5F;font-weight:bold">${v}</td></tr>` : '';
+    const esc2 = x => String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const fauteuil = [t.modele, t.serie ? 'n° de série ' + t.serie : ''].filter(Boolean).join(' — ');
+    const recap = `<table cellpadding="0" cellspacing="0" border="0" role="presentation" style="width:100%;max-width:580px;border-collapse:collapse;margin:12px 0 16px;background:#F5F8FC;border-left:4px solid #2B7DC7">
+      ${ligne('Fauteuil', esc2(fauteuil))}
+      ${ligne('Transporteur', esc2(t.transporteur || ''))}
+      ${ligne(retour ? 'Enlèvement prévu le' : 'Départ prévu le', esc2(fr(t.date_depart) + (t.creneau_enlevement ? ' (' + t.creneau_enlevement + ')' : '')))}
+      ${ligne(retour ? 'Adresse d’enlèvement' : 'Livraison à', esc2([t[retour ? 'dep_adresse' : 'arr_adresse'], [t[retour ? 'dep_cp' : 'arr_cp'], t[retour ? 'dep_ville' : 'arr_ville']].filter(Boolean).join(' ')].filter(Boolean).join(', ')))}
+      ${ligne('Livraison estimée', esc2(t.date_livraison_estimee || ''))}
+      ${ligne('Réservation', esc2(t.reference_transport || ''))}
+      ${ligne('N° de suivi', t.num_suivi ? (lien ? `<a href="${lien}" style="color:#2B7DC7">${esc2(t.num_suivi)}</a>` : esc2(t.num_suivi)) : '')}
+    </table>`;
+    const pj = docs.length ? `<p>Vous trouverez en pièces jointes : ${docs.map(d => '<b>' + esc2(d.nom) + '</b>').join(', ')}.</p>` : '';
+    const corps = retour
+      ? `<p>Bonjour${distrib.contact ? ' ' + esc2(distrib.contact) : ''},</p>
+         <p>Nous avons organisé avec <b>${esc2(t.transporteur || 'notre transporteur')}</b> l'enlèvement du fauteuil Eloflex ci-dessous dans vos locaux :</p>
+         ${recap}${pj}
+         <p><b>Merci de :</b></p>
+         <ol style="margin-top:0"><li>emballer le fauteuil (carton d'origine si possible) ;</li><li>imprimer l'<b>étiquette</b> et la coller bien visiblement sur le colis ;</li><li>remettre le <b>bon de transport</b> au chauffeur lors de l'enlèvement.</li></ol>
+         <p>Le chauffeur passe dans le créneau indiqué. En cas d'empêchement, merci de nous prévenir rapidement en répondant à ce mail.</p>`
+      : `<p>Bonjour${distrib.contact ? ' ' + esc2(distrib.contact) : ''},</p>
+         <p>Le fauteuil Eloflex ci-dessous vous est expédié par <b>${esc2(t.transporteur || 'notre transporteur')}</b> :</p>
+         ${recap}${pj}
+         ${lien ? `<p>Vous pouvez suivre la livraison en cliquant sur le n° de suivi.</p>` : ''}`;
+    const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#222;font-size:14px;line-height:1.55">${corps}
+      <p>Nous restons à votre disposition pour toute question.</p><p>Bien cordialement,</p><div style="margin-top:22px">${SIGNATURE_EMAIL_HTML}</div></div>`;
+    const subject = retour ? `Eloflex — Enlèvement ${t.transporteur || ''} du fauteuil ${t.serie || ''} le ${fr(t.date_depart)}`.replace(/\s+/g, ' ')
+                           : `Eloflex — Expédition ${t.transporteur || ''} du fauteuil ${t.serie || ''}`.replace(/\s+/g, ' ');
+    if (b.apercu) return res.json({ ok: true, to: dest, distributeur: distrib.nom || '', retour, subject, html, pieces: docs.map(d => d.nom) });
+    if (!/@/.test(dest)) return res.status(400).json({ error: "Adresse e-mail du distributeur manquante : saisissez-la." });
+    await sendBrevoMail({ from: 'sav@eloflex.fr', fromName: 'Eloflex France — SAV', to: dest, cc: 'sav@eloflex.fr',
+      subject: String(b.subject || subject).slice(0, 250), html: (typeof b.html === 'string' && b.html.trim()) ? b.html.slice(0, 400000) : html,
+      attachments: docs.map(d => ({ name: d.nom, content: Buffer.from(d.data).toString('base64') })) });
+    const st = (t.statut === 'En préparation' && !retour) ? t.statut : t.statut;
+    await db.run(`UPDATE transferts_fauteuils SET mail_envoye_at=NOW(), mail_envoye_a=$2, updated_at=NOW(),
+      notes=TRIM(BOTH E'\n' FROM COALESCE(notes,'') || E'\n' || $3) WHERE id=$1`,
+      [t.id, dest, `Mail ${retour ? 'd’enlèvement' : 'd’expédition'} envoyé à ${dest} le ${new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}${docs.length ? ' (' + docs.length + ' pièce(s) jointe(s))' : ''}`]);
+    res.json({ ok: true, to: dest, statut: st });
+  } catch (e) { res.status(500).json({ error: e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 300) : e.message }); }
 });
 
 router.delete('/transferts/:id', async (req, res) => {

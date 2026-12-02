@@ -176,6 +176,19 @@ async function initDB() {
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )`);
+    // Réservation transporteur (DSV) : documents (bon de transport, étiquette) + mail au distributeur
+    await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS reference_transport TEXT`);
+    await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS date_livraison_estimee TEXT`);
+    await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS creneau_enlevement TEXT`);
+    await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS mail_envoye_at TIMESTAMPTZ`);
+    await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS mail_envoye_a TEXT`);
+    await client.query(`CREATE TABLE IF NOT EXISTS transferts_documents (
+      id SERIAL PRIMARY KEY,
+      transfert_id INTEGER REFERENCES transferts_fauteuils(id) ON DELETE CASCADE,
+      nom TEXT, type TEXT, data BYTEA,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    )`);
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_trdoc_tr ON transferts_documents(transfert_id)`);
 
     // Table des bons de prêt (offres de prêt / essai de fauteuils aux distributeurs)
     await client.query(`CREATE TABLE IF NOT EXISTS prets (

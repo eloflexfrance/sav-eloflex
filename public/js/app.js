@@ -5484,7 +5484,7 @@ async function saveRetour(id){
 // ── TRANSFERTS FAUTEUILS (modèles d'exposition) ────────────────────
 async function renderTransferts(ttl,c,a){
   ttl.textContent=t('transferts_title');
-  a.innerHTML=`<button class="btn primary" onclick="modalTransfert()"><i class="ti ti-plus"></i>${t('transferts_new')}</button>`;
+  a.innerHTML=`<button class="btn" onclick="modalTransfert(null,true)" title="${TR('Déposez le bon de transport et l’étiquette DSV : le transfert se remplit tout seul')}"><i class="ti ti-file-import"></i>${TR('Depuis les PDF DSV')}</button><button class="btn primary" onclick="modalTransfert()"><i class="ti ti-plus"></i>${t('transferts_new')}</button>`;
   const list=await API.transferts();
   c.innerHTML=`<div style="font-size:13px;color:var(--text2);margin-bottom:12px">${t('transferts_subtitle')}</div>`;
   if(!list.length){c.innerHTML+=`<div class="empty"><i class="ti ti-arrows-exchange"></i><p>${t('transferts_empty')}</p></div>`;return;}
@@ -5500,7 +5500,7 @@ async function renderTransferts(ttl,c,a){
       <td>${tr.date_arrivee?fd(tr.date_arrivee):'—'}</td>
       <td>${esc(tr.transporteur||'—')}</td>
       <td class="mono" style="font-size:12px">${tr.num_suivi?`${esc(tr.num_suivi)} <a href="${lienhSuiviInter(tr.transporteur,tr.num_suivi)}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><i class="ti ti-external-link" style="color:var(--accent)"></i></a>`:'—'}</td>
-      <td><span class="badge ${scT[tr.statut]||''}">${stTr[tr.statut]||esc(tr.statut)}</span></td>
+      <td><span class="badge ${scT[tr.statut]||''}">${stTr[tr.statut]||esc(tr.statut)}</span>${tr.nb_documents?` <i class="ti ti-paperclip" title="${tr.nb_documents} ${TR('document(s) transporteur')}" style="color:var(--text3)"></i>`:''}${tr.mail_envoye_at?` <i class="ti ti-mail-check" title="${TR('Distributeur prévenu le')} ${fd(String(tr.mail_envoye_at).slice(0,10))}" style="color:var(--success)"></i>`:''}</td>
       <td><button class="btn sm danger" onclick="event.stopPropagation();if(confirm(t('transferts_confirm_suppr')))API.deleteTransfert(${tr.id}).then(()=>{render();toast(t('msg_supprime'),'ti-trash')})"><i class="ti ti-trash"></i></button></td>
     </tr>`).join('')}</tbody>
   </table></div>`;
@@ -6045,11 +6045,24 @@ function buildParcPlanning(units){
 }
 window.buildParcPlanning = buildParcPlanning;
 
-async function modalTransfert(id){
+async function modalTransfert(id, ouvrirPdf){
   const d = id ? await API.transfert(id) : {};
   TMP_CLIENTS = await API.clients();
+  window._TR_DOCS = [];
+  let docs = []; if(id){ try{ docs = await API.transfertDocuments(id); }catch(_){} }
   showModal(`<div class="modal-header"><i class="ti ti-arrows-exchange" style="font-size:19px;color:var(--accent)"></i><h2>${id?t('transferts_modal_edit'):t('transferts_modal_new')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body">
+      <div id="tr-dsv-zone" style="border:1.5px dashed #9cc3ea;background:#f3f8fd;border-radius:10px;padding:10px 12px;margin-bottom:12px"
+        ondragover="event.preventDefault();this.style.background='#e3effb'" ondragleave="this.style.background='#f3f8fd'"
+        ondrop="event.preventDefault();this.style.background='#f3f8fd';trDsvFichiers(event.dataTransfer.files)">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+          <i class="ti ti-file-import" style="font-size:22px;color:var(--accent)"></i>
+          <div style="flex:1;min-width:200px;font-size:13px"><b>${TR('Documents DSV')}</b> — ${TR('glissez ici le bon de transport et l’étiquette (PDF) : fauteuil, distributeurs, dates et n° de suivi sont remplis automatiquement, et les PDF seront joints au mail du distributeur.')}</div>
+          <label class="btn sm" style="cursor:pointer"><i class="ti ti-upload"></i> ${TR('Choisir les PDF')}<input type="file" id="tr-dsv-input" accept="application/pdf" multiple style="display:none" onchange="trDsvFichiers(this.files)"></label>
+        </div>
+        <div id="tr-dsv-res" style="font-size:12.5px;margin-top:6px"></div>
+        <div id="tr-docs-liste" style="font-size:12.5px;margin-top:4px">${docs.map(x=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:0.5px solid var(--border);border-radius:99px;padding:2px 9px;margin:2px 4px 2px 0"><i class="ti ti-file-type-pdf" style="color:#d33"></i><a href="/api/transferts/${id}/documents/${x.id}" target="_blank" rel="noopener" style="color:inherit">${esc(x.nom)}</a><i class="ti ti-x" style="cursor:pointer;color:var(--text3)" title="${TR('Retirer')}" onclick="trSupprDoc(${id},${x.id},this)"></i></span>`).join('')}</div>
+      </div>
       <div class="form-group">
         <label class="form-label">${t('transferts_fauteuil')}</label>
         <div style="position:relative">
@@ -6114,6 +6127,14 @@ async function modalTransfert(id){
             <a id="tr-suivi-lien" target="_blank" rel="noopener" title="${t('cmd_suivre_colis')||'Suivre le colis'}" style="display:${d.num_suivi?'inline-flex':'none'};align-items:center;color:var(--accent);padding:0 6px;font-size:17px" ${d.num_suivi?`href="${lienhSuiviInter(d.transporteur,d.num_suivi)}"`:''}><i class="ti ti-external-link"></i></a>
           </div>
         </div>
+        <div class="form-group">
+          <label class="form-label">${TR('Réservation transporteur')}</label>
+          <input class="form-input mono" id="tr-reference" value="${esc(d.reference_transport||'')}" placeholder="ex. 261202-064590">
+        </div>
+        <div class="form-group">
+          <label class="form-label">${TR('Créneau d’enlèvement')} / ${TR('livraison estimée')}</label>
+          <div style="display:flex;gap:6px"><input class="form-input" id="tr-creneau" value="${esc(d.creneau_enlevement||'')}" placeholder="8:00 - 19:00" style="flex:1"><input class="form-input" id="tr-liv-est" value="${esc(d.date_livraison_estimee||'')}" placeholder="07/12/2026 - 08/12/2026" style="flex:1.4"></div>
+        </div>
         <div class="form-group" style="grid-column:1/-1">
           <label class="form-label">${t('col_statut')}</label>
           <select class="form-input" id="tr-statut" onchange="document.getElementById('tr-arrive-hint').style.display=this.value==='Arrivé'?'block':'none'">
@@ -6130,8 +6151,13 @@ async function modalTransfert(id){
     <div class="modal-footer">
       ${id?`<button class="btn danger" onclick="if(confirm(t('transferts_confirm_suppr')))API.deleteTransfert(${id}).then(()=>{closeModal();render();toast(t('msg_supprime'),'ti-trash')})"><i class="ti ti-trash"></i></button>`:''}
       <button class="btn" onclick="closeModal()">${t('btn_annuler')}</button>
-      <button class="btn primary" onclick="saveTransfert(${id||'null'})"><i class="ti ti-check"></i>${t('btn_enregistrer')}</button>
+      <button class="btn" onclick="saveTransfert(${id||'null'})"><i class="ti ti-check"></i>${t('btn_enregistrer')}</button>
+      <button class="btn primary" onclick="saveTransfert(${id||'null'},true)" title="${TR('Enregistre le transfert puis prépare le mail au distributeur avec les PDF joints')}"><i class="ti ti-mail-forward"></i>${TR('Enregistrer et prévenir le distributeur')}</button>
     </div>`);
+  // ouverture directe du sélecteur de fichiers
+  if(ouvrirPdf) setTimeout(()=>{ const i=document.getElementById('tr-dsv-input'); if(i) i.click(); },150);
+  // mail déjà envoyé
+  if(d.mail_envoye_at){ const r=document.getElementById('tr-dsv-res'); if(r) r.innerHTML=`<span style="color:var(--success)"><i class="ti ti-mail-check"></i> ${TR('Distributeur prévenu le')} ${fd(String(d.mail_envoye_at).slice(0,10))}${d.mail_envoye_a?' ('+esc(d.mail_envoye_a)+')':''}</span>`; }
 }
 
 // Met à jour le lien de suivi (icône) à côté du n° de suivi dans la modale de transfert
@@ -6220,7 +6246,135 @@ function selectClientTransfert(id,nom,which){
   document.getElementById(`tr-${which}-drop`).style.display='none';
 }
 
-async function saveTransfert(id){
+// ── Import des PDF DSV (bon de transport + étiquette) ──────────────
+async function _chargerPdfJs(){
+  if(window.pdfjsLib) return window.pdfjsLib;
+  await new Promise((ok,ko)=>{ const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'; sc.onload=ok; sc.onerror=()=>ko(new Error('pdf.js indisponible')); document.head.appendChild(sc); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  return window.pdfjsLib;
+}
+async function _texteFichierPdf(buf){
+  const lib=await _chargerPdfJs(); const doc=await lib.getDocument({data:new Uint8Array(buf)}).promise; let t='';
+  for(let i=1;i<=doc.numPages;i++){ const c=await (await doc.getPage(i)).getTextContent(); t+=c.items.map(x=>x.str+(x.hasEOL?'\n':' ')).join('')+'\n'; }
+  return t;
+}
+// Lecture des informations utiles d'un bon de transport / étiquette DSV
+function _parserDsv(txt){
+  const r={}, m=(re,g=1)=>{ const x=re.exec(txt); return x?x[g].trim():''; };
+  r.reservation = m(/Confirmation de la r[ée]servation\s*:\s*(\d[\w-]+)/i) || m(/Consignment ID\s*:\s*(\d[\w-]+)/i) || m(/(\d{6}-\d{6})\s*Consignment ID/i);
+  r.bon = /Confirmation de la r[ée]servation/i.test(txt);
+  r.stt = m(/Num[ée]ro STT\s*:\s*([A-Z0-9]+)/i);
+  const enl=/Date d'enl[èe]vement\s*:\s*(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}))?/i.exec(txt);
+  if(enl){ r.date_depart=`${enl[3]}-${enl[2]}-${enl[1]}`; r.creneau=enl[4]||''; }
+  else { const e2=/(\d{4}-\d{2}-\d{2})\s*Date\s*:/.exec(txt)||/Date\s*:\s*(\d{4}-\d{2}-\d{2})/.exec(txt); if(e2) r.date_depart=e2[1]; }
+  const liv=/Date de livraison[\s\S]{0,40}?(\d{2}\/\d{2}\/\d{4})(?:\s*-\s*(\d{2}\/\d{2}\/\d{4}))?/i.exec(txt);
+  if(liv) r.livraison=liv[2]?liv[1]+' - '+liv[2]:liv[1];
+  const pos=(/Positions de l'exp[ée]dition([\s\S]*?)(Totaux|$)/i.exec(txt)||[])[1]||'';
+  // N° de série (colonne « Marques et numéros », parfois coupé sur 2 lignes : A08L251000 / 6015)
+  const ser=/\b([A-Z]{1,2}\d[A-Z0-9]{7,})\b(?:\s*\n\s*(\d{2,8})\s*\n)?/.exec(pos);
+  if(ser){ r.series=ser[2]?[ser[1]+ser[2],ser[1]]:[ser[1]]; r.serie=r.series[0]; }
+  const poids=/([\d,]+)\s*kgs/i.exec(pos); if(poids) r.poids=poids[1]+' kg';
+  const bloc=(deb)=>{ const b=(new RegExp(deb+'\\s*([\\s\\S]*?)(?:Adresse d|Informations g|\\n\\d+\\/\\d+\\s|Document n|$)','i').exec(txt)||[])[1]||''; if(!b) return null;
+    const lignes=b.split('\n').map(x=>x.trim()).filter(Boolean);
+    const cpv=/FR-(\d{5})\s+(.+)/.exec(b);
+    const iAdr=lignes.findIndex(x=>/^\d/.test(x)||/^(rue|avenue|bd|boulevard|route|chemin|zone|za|zac|place|impasse|all[ée]e)/i.test(x));
+    return { nom:lignes.slice(0, iAdr>0?iAdr:1).join(' '), adresse: iAdr>=0?lignes[iAdr]:'', cp:cpv?cpv[1]:'', ville:cpv?cpv[2].trim():'',
+      tel:(/T[ée]l[ée]phone\s*:\s*([+\d .]{9,})/i.exec(b)||[])[1]||'', email:((/e-mail\s*:\s*(\S+@\S+)/i.exec(b)||[])[1]||'').toLowerCase() }; };
+  r.enlevement = bloc("Adresse d'enl[èe]vement") || bloc('From');
+  if(r.enlevement && !r.bon){ const av=(/^\s*([^\n]+?)\s*\n\s*From/i.exec(txt)||[])[1]; if(av && !/from/i.test(av)) r.enlevement.nom=(av.trim()+' '+r.enlevement.nom).trim(); }
+  r.destinataire = bloc('Adresse du destinataire\\*?') || bloc('To');
+  return r;
+}
+// Fiche distributeur correspondant à un bloc d'adresse DSV
+function _clientPourBloc(bl){
+  if(!bl) return null;
+  const L=(TMP_CLIENTS||[]).filter(c=>c.type!=='Particulier');
+  const n=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+  if(/eloflex/i.test(bl.nom)){
+    const E=L.filter(c=>/eloflex/i.test(c.nom)&&!/\bab\b|benelux|sollentuna/i.test(c.nom));
+    return E.find(c=>bl.cp&&c.cp===bl.cp) || E.find(c=>/sav/i.test(c.nom)) || E[0] || null;
+  }
+  if(bl.email){ const c=L.find(c=>String(c.email||'').toLowerCase().split(/[,;\s]+/).includes(bl.email)); if(c) return c; }
+  const mots=n(bl.nom).split(/[^a-z0-9]+/).filter(w=>w.length>2&&!['medical','sante','sarl','sas','confort'].includes(w));
+  const sc=c=>mots.filter(w=>n(c.nom).includes(w)).length*2+(bl.cp&&c.cp===bl.cp?3:0)+(bl.cp&&String(c.cp||'').slice(0,2)===bl.cp.slice(0,2)?1:0);
+  const best=L.map(c=>({c,s:sc(c)})).filter(x=>x.s>=3).sort((a,b)=>b.s-a.s)[0];
+  return best?best.c:null;
+}
+async function trDsvFichiers(files){
+  const res=document.getElementById('tr-dsv-res'); if(!files||!files.length) return;
+  res.innerHTML='<i class="ti ti-loader-2"></i> '+TR('Lecture des PDF…');
+  const info={}, noms=[], parses=[];
+  try{
+    for(const f of Array.from(files)){
+      if(!/pdf$/i.test(f.type||f.name)) continue;
+      const buf=await f.arrayBuffer();
+      const b64=await new Promise(ok=>{ const fr=new FileReader(); fr.onload=()=>ok(String(fr.result).split(',')[1]); fr.readAsDataURL(f); });
+      window._TR_DOCS.push({nom:f.name,type:'application/pdf',base64:b64}); noms.push(f.name);
+      parses.push(_parserDsv(await _texteFichierPdf(buf)));
+    }
+    // Le bon de transport (plus complet) prime sur l'étiquette
+    parses.sort((a,b)=>(b.bon?1:0)-(a.bon?1:0));
+    for(const p of parses) for(const k of Object.keys(p)) if(p[k] && !info[k]) info[k]=p[k];
+  }catch(e){ res.innerHTML='<span style="color:var(--danger)">'+esc(e.message)+'</span>'; return; }
+  const set=(id,v)=>{ const el=document.getElementById(id); if(el&&v) el.value=v; };
+  set('tr-reference',info.reservation); set('tr-num-suivi',info.stt||info.reservation); set('tr-date-depart',info.date_depart);
+  set('tr-creneau',info.creneau); set('tr-liv-est',info.livraison);
+  const ts=document.getElementById('tr-transporteur'); if(ts) ts.value='DSV'; majLienSuiviTransfert();
+  const dep=_clientPourBloc(info.enlevement), arr=_clientPourBloc(info.destinataire);
+  if(dep) selectClientTransfert(dep.id,dep.nom,'depart'); else if(info.enlevement) set('tr-depart-search',info.enlevement.nom);
+  if(arr) selectClientTransfert(arr.id,arr.nom,'arrivee'); else if(info.destinataire) set('tr-arrivee-search',info.destinataire.nom);
+  let fautOk=false;
+  if(info.serie){
+    for(const sr of (info.series||[info.serie])){
+      try{ const ps=await API.get('/fauteuils/par-serie?serie='+encodeURIComponent(sr));
+        if(ps&&ps.fauteuil){ const f=ps.fauteuil; const dv=document.getElementById('tr-depart-id').value;
+          selectFauteuilTransfert(f.id,f.modele||'',f.serie||'',dv?null:f.client_id,f.client_nom||''); fautOk=true; info.serie=f.serie||sr; break; }
+      }catch(_){}
+    }
+    if(!fautOk){ set('tr-fauteuil-search',info.serie); searchFauteuilTransfert(info.serie); }
+  }
+  const notes=document.getElementById('tr-notes');
+  if(notes && !notes.value.trim()) notes.value=[info.reservation?'Réservation DSV '+info.reservation:'', info.poids?'Poids '+info.poids:''].filter(Boolean).join(' · ');
+  const ok=x=>`<span style="color:var(--success)"><i class="ti ti-check"></i> ${x}</span>`, ko=x=>`<span style="color:var(--warning)"><i class="ti ti-alert-triangle"></i> ${x}</span>`;
+  res.innerHTML=[ noms.length+' '+TR('PDF prêt(s) à joindre')+' : '+noms.map(esc).join(', '),
+    info.serie?(fautOk?ok(TR('Fauteuil')+' '+esc(info.serie)):ko(TR('Fauteuil')+' '+esc(info.serie)+' : '+TR('à confirmer dans la liste'))):ko(TR('N° de série non trouvé')),
+    dep?ok(TR('Départ')+' : '+esc(dep.nom)):ko(TR('Départ')+' : '+esc(info.enlevement?info.enlevement.nom:'?')+' — '+TR('fiche à choisir')),
+    arr?ok(TR('Arrivée')+' : '+esc(arr.nom)):ko(TR('Arrivée')+' : '+esc(info.destinataire?info.destinataire.nom:'?')+' — '+TR('fiche à choisir')),
+    info.stt?ok(TR('Suivi')+' '+esc(info.stt)):'' ].filter(Boolean).join('<br>');
+}
+window.trDsvFichiers = trDsvFichiers;
+async function trSupprDoc(id, docId, el){
+  if(!confirm(TR('Retirer ce document du transfert ?'))) return;
+  try{ await API.transfertSupprimerDocument(id, docId); const s=el.closest('span'); if(s) s.remove(); }catch(e){ alert(e.message); }
+}
+window.trSupprDoc = trSupprDoc;
+// Mail au distributeur (aperçu modifiable, PDF joints)
+async function modalMailTransfert(id){
+  let a; try{ a=await API.transfertMail(id,{apercu:true}); }catch(e){ toast(e.message,'ti-alert-circle','var(--danger)'); return; }
+  showModal(`<div class="modal-header"><i class="ti ti-mail-forward" style="color:var(--accent)"></i><h2>${a.retour?TR('Prévenir le distributeur de l’enlèvement'):TR('Prévenir le distributeur de l’expédition')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" style="max-height:72vh;overflow:auto">
+      <div class="form-group"><label class="form-label">${TR('À')} (${esc(a.distributeur||'')})</label><input class="form-input" id="trm-to" value="${esc(a.to||'')}" placeholder="adresse@exemple.fr"></div>
+      <div class="form-group"><label class="form-label">${TR('Objet')}</label><input class="form-input" id="trm-subj" value="${esc(a.subject||'')}"></div>
+      <div style="font-size:12.5px;color:var(--text2);margin-bottom:6px"><i class="ti ti-paperclip"></i> ${a.pieces&&a.pieces.length?a.pieces.map(esc).join(', '):TR('aucune pièce jointe')} · ${TR('copie à')} sav@eloflex.fr</div>
+      <div id="trm-body" contenteditable="true" style="border:1px solid var(--border);border-radius:8px;padding:12px;background:#fff;max-height:420px;overflow:auto;outline:none"></div>
+      <div id="trm-msg" style="font-size:13px;margin-top:8px;min-height:18px"></div>
+    </div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">${TR('Plus tard')}</button>
+      <button class="btn primary" id="trm-go" onclick="envoyerMailTransfert(${id})"><i class="ti ti-send"></i>${TR('Envoyer')}</button></div>`);
+  document.getElementById('trm-body').innerHTML=a.html;
+}
+window.modalMailTransfert = modalMailTransfert;
+async function envoyerMailTransfert(id){
+  const to=gv('trm-to').trim(), msg=document.getElementById('trm-msg'), b=document.getElementById('trm-go');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+/.test(to)){ msg.innerHTML='<span style="color:var(--danger)">'+TR('Adresse e-mail invalide')+'</span>'; return; }
+  b.disabled=true; msg.innerHTML='<i class="ti ti-loader-2"></i> '+TR('Envoi…');
+  try{ await API.transfertMail(id,{email:to,subject:gv('trm-subj'),html:document.getElementById('trm-body').innerHTML});
+    closeModal(); toast(TR('Mail envoyé à')+' '+to,'ti-mail-check','var(--success)'); if(STATE.view==='transferts') render(); }
+  catch(e){ b.disabled=false; msg.innerHTML='<span style="color:var(--danger)">'+esc(e.message)+'</span>'; }
+}
+window.envoyerMailTransfert = envoyerMailTransfert;
+
+async function saveTransfert(id, prevenir){
   const fauteuilId=parseInt(gv('tr-fauteuil-id'));
   const departId=parseInt(gv('tr-depart-id'));
   const arriveeId=parseInt(gv('tr-arrivee-id'));
@@ -6229,12 +6383,16 @@ async function saveTransfert(id){
     fauteuil_id:fauteuilId, client_depart_id:departId, client_arrivee_id:arriveeId,
     date_depart:gv('tr-date-depart')||null, date_arrivee:gv('tr-date-arrivee')||null,
     transporteur:gv('tr-transporteur')||null, num_suivi:gv('tr-num-suivi')||null,
-    statut:gv('tr-statut'), notes:gv('tr-notes')
+    statut:gv('tr-statut'), notes:gv('tr-notes'),
+    reference_transport:gv('tr-reference')||null, creneau_enlevement:gv('tr-creneau')||null, date_livraison_estimee:gv('tr-liv-est')||null
   };
   try{
-    id?await API.updateTransfert(id,data):await API.createTransfert(data);
+    const r = id?await API.updateTransfert(id,data):await API.createTransfert(data);
+    const tid = id || (r && r.id);
+    if(tid && (window._TR_DOCS||[]).length){ await API.transfertAjouterDocuments(tid, window._TR_DOCS); window._TR_DOCS=[]; }
     toast(id?t('msg_inter_maj'):t('msg_inter_cree'),'ti-arrows-exchange');
-    closeModal();render();
+    closeModal(); if(STATE.view==='transferts') render();
+    if(prevenir && tid) setTimeout(()=>modalMailTransfert(tid),200);
   }catch(e){alert(e.message);}
 }
 
