@@ -134,3 +134,6 @@ module.exports = function monterConfirmations(router, { db }) {
   });
 };
 module.exports.assurer = assurer;
+module.exports.lireMsg = lireMsg;
+module.exports.lireEml = lireEml;
+module.exports.decoder = decoder;

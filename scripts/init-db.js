@@ -189,6 +189,12 @@ async function initDB() {
       created_at TIMESTAMPTZ DEFAULT NOW()
     )`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_trdoc_tr ON transferts_documents(transfert_id)`);
+    // Retour d'un fauteuil : confirmation d'état demandée / reçue du distributeur
+    for (const t of ['transferts_fauteuils']) {
+      await client.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS etat_demande_at TIMESTAMPTZ`);
+      await client.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS etat_demande_a TEXT`);
+      await client.query(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS etat_confirme_at TIMESTAMPTZ`);
+    }
 
     // Table des bons de prêt (offres de prêt / essai de fauteuils aux distributeurs)
     await client.query(`CREATE TABLE IF NOT EXISTS prets (
@@ -228,6 +234,9 @@ async function initDB() {
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_prets_client ON prets(client_id)`);
+    await client.query(`ALTER TABLE prets ADD COLUMN IF NOT EXISTS etat_demande_at TIMESTAMPTZ`);
+    await client.query(`ALTER TABLE prets ADD COLUMN IF NOT EXISTS etat_demande_a TEXT`);
+    await client.query(`ALTER TABLE prets ADD COLUMN IF NOT EXISTS etat_confirme_at TIMESTAMPTZ`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_prets_statut ON prets(statut)`);
     await client.query(`CREATE INDEX IF NOT EXISTS idx_prets_token ON prets(token_signature)`);
     // Colonnes ajoutées après coup (numéro BDC VosFactures + lignes articles)

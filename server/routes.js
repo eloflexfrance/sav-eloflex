@@ -3288,7 +3288,8 @@ router.post('/transferts/:id/mail', async (req, res) => {
          ${recap}${pj}
          <p><b>Merci de :</b></p>
          <ol style="margin-top:0"><li>emballer le fauteuil (carton d'origine si possible) ;</li><li>imprimer l'<b>étiquette</b> et la coller bien visiblement sur le colis ;</li><li>remettre le <b>bon de transport</b> au chauffeur lors de l'enlèvement.</li></ol>
-         <p>Le chauffeur passe dans le créneau indiqué. En cas d'empêchement, merci de nous prévenir rapidement en répondant à ce mail.</p>`
+         <p>Le chauffeur passe dans le créneau indiqué. En cas d'empêchement, merci de nous prévenir rapidement en répondant à ce mail.</p>
+         ${require('./etat-retour').paragrapheDemande()}`
       : `<p>Bonjour${distrib.contact ? ' ' + esc2(distrib.contact) : ''},</p>
          <p>Le fauteuil Eloflex ci-dessous vous est expédié par <b>${esc2(t.transporteur || 'notre transporteur')}</b> :</p>
          ${recap}${pj}
@@ -3303,6 +3304,7 @@ router.post('/transferts/:id/mail', async (req, res) => {
       subject: String(b.subject || subject).slice(0, 250), html: (typeof b.html === 'string' && b.html.trim()) ? b.html.slice(0, 400000) : html,
       attachments: docs.map(d => ({ name: d.nom, content: Buffer.from(d.data).toString('base64') })) });
     const st = (t.statut === 'En préparation' && !retour) ? t.statut : t.statut;
+    if (retour) { try { await require('./etat-retour').assurer(db); await db.run('UPDATE transferts_fauteuils SET etat_demande_at=NOW(), etat_demande_a=$2 WHERE id=$1', [t.id, dest]); } catch (_) {} }
     await db.run(`UPDATE transferts_fauteuils SET mail_envoye_at=NOW(), mail_envoye_a=$2, updated_at=NOW(),
       notes=TRIM(BOTH E'\n' FROM COALESCE(notes,'') || E'\n' || $3) WHERE id=$1`,
       [t.id, dest, `Mail ${retour ? 'd’enlèvement' : 'd’expédition'} envoyé à ${dest} le ${new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}${docs.length ? ' (' + docs.length + ' pièce(s) jointe(s))' : ''}`]);
@@ -8840,7 +8842,7 @@ router.get('/documents-signes/fichier/:docId', requireAuth, async (req, res) => 
   try {
     const d = await db.get('SELECT nom, mime, data, objet FROM documents_signes WHERE id=$1', [req.params.docId]);
     if (!d) return res.status(404).send('Document introuvable');
-    const modDoc = ['commande', 'commande_suede'].includes(d.objet) ? 'commandes' : 'prets';
+    const modDoc = ['commande', 'commande_suede'].includes(d.objet) ? 'commandes' : d.objet === 'transfert_etat' ? 'transferts' : 'prets';
     if (permModule(res.locals.user, modDoc) === 'none') return res.status(403).send('Accès refusé');
     const b64 = String(d.data).replace(/^data:[^;]+;base64,/, '');
     res.setHeader('Content-Type', d.mime || 'application/octet-stream');
@@ -10277,6 +10279,8 @@ require('./demo-showroom')(router, { db, sendBrevoMail, mailCharte: _mailCharte,
 require('./inventaires')(router, { db, addAlerte });
 // ── Confirmation de commande du distributeur (mail Outlook .msg / .eml, PDF, capture, texte) ──
 require('./commande-confirmations')(router, { db });
+// Retour d'un fauteuil : confirmation d'état par le distributeur (transferts, prêts)
+require('./etat-retour')(router, { db, sendBrevoMail, signature: SIGNATURE_EMAIL_HTML });
 _secu.monterAdmin(router, { adminOnly });
 require('./commandes-suede-po')(router, { db, adminOrOp, envoyerEmailPret, SIGNATURE_EMAIL_HTML: () => SIGNATURE_EMAIL_HTML });
 // ── Transferts de stock Lagord → Paris (bon de transfert + stock Paris) ──

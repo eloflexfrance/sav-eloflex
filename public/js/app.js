@@ -5500,7 +5500,7 @@ async function renderTransferts(ttl,c,a){
       <td>${tr.date_arrivee?fd(tr.date_arrivee):'—'}</td>
       <td>${esc(tr.transporteur||'—')}</td>
       <td class="mono" style="font-size:12px">${tr.num_suivi?`${esc(tr.num_suivi)} <a href="${lienhSuiviInter(tr.transporteur,tr.num_suivi)}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><i class="ti ti-external-link" style="color:var(--accent)"></i></a>`:'—'}</td>
-      <td><span class="badge ${scT[tr.statut]||''}">${stTr[tr.statut]||esc(tr.statut)}</span>${tr.nb_documents?` <i class="ti ti-paperclip" title="${tr.nb_documents} ${TR('document(s) transporteur')}" style="color:var(--text3)"></i>`:''}${tr.mail_envoye_at?` <i class="ti ti-mail-check" title="${TR('Distributeur prévenu le')} ${fd(String(tr.mail_envoye_at).slice(0,10))}" style="color:var(--success)"></i>`:''}</td>
+      <td><span class="badge ${scT[tr.statut]||''}">${stTr[tr.statut]||esc(tr.statut)}</span>${tr.nb_documents?` <i class="ti ti-paperclip" title="${tr.nb_documents} ${TR('document(s) transporteur')}" style="color:var(--text3)"></i>`:''}${tr.mail_envoye_at?` <i class="ti ti-mail-check" title="${TR('Distributeur prévenu le')} ${fd(String(tr.mail_envoye_at).slice(0,10))}" style="color:var(--success)"></i>`:''}${tr.etat_confirme_at?` <i class="ti ti-shield-check" title="${TR('État confirmé par le distributeur le')} ${fd(String(tr.etat_confirme_at).slice(0,10))}" style="color:var(--success)"></i>`:tr.etat_demande_at?` <i class="ti ti-hourglass" title="${TR('Confirmation d’état demandée le')} ${fd(String(tr.etat_demande_at).slice(0,10))} — ${TR('en attente')}" style="color:var(--warning)"></i>`:''}</td>
       <td><button class="btn sm danger" onclick="event.stopPropagation();if(confirm(t('transferts_confirm_suppr')))API.deleteTransfert(${tr.id}).then(()=>{render();toast(t('msg_supprime'),'ti-trash')})"><i class="ti ti-trash"></i></button></td>
     </tr>`).join('')}</tbody>
   </table></div>`;
@@ -6063,6 +6063,7 @@ async function modalTransfert(id, ouvrirPdf){
         <div id="tr-dsv-res" style="font-size:12.5px;margin-top:6px"></div>
         <div id="tr-docs-liste" style="font-size:12.5px;margin-top:4px">${docs.map(x=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:0.5px solid var(--border);border-radius:99px;padding:2px 9px;margin:2px 4px 2px 0"><i class="ti ti-file-type-pdf" style="color:#d33"></i><a href="/api/transferts/${id}/documents/${x.id}" target="_blank" rel="noopener" style="color:inherit">${esc(x.nom)}</a><i class="ti ti-x" style="cursor:pointer;color:var(--text3)" title="${TR('Retirer')}" onclick="trSupprDoc(${id},${x.id},this)"></i></span>`).join('')}</div>
       </div>
+      ${id?`<div id="etat-zone-transferts" style="margin-bottom:12px"></div>`:''}
       <div class="form-group">
         <label class="form-label">${t('transferts_fauteuil')}</label>
         <div style="position:relative">
@@ -6156,6 +6157,7 @@ async function modalTransfert(id, ouvrirPdf){
     </div>`);
   // ouverture directe du sélecteur de fichiers
   if(ouvrirPdf) setTimeout(()=>{ const i=document.getElementById('tr-dsv-input'); if(i) i.click(); },150);
+  if(id) etatZone('transferts', id);
   // mail déjà envoyé
   if(d.mail_envoye_at){ const r=document.getElementById('tr-dsv-res'); if(r) r.innerHTML=`<span style="color:var(--success)"><i class="ti ti-mail-check"></i> ${TR('Distributeur prévenu le')} ${fd(String(d.mail_envoye_at).slice(0,10))}${d.mail_envoye_a?' ('+esc(d.mail_envoye_a)+')':''}</span>`; }
 }
@@ -9801,7 +9803,7 @@ async function renderPrets(ttl,c,a){
       <td class="p-serie mono" ${L('N° de série')}>${serie}</td>
       <td class="p-form" ${L('Formule')}>${esc(PRET_FORMULES[p.formule]||p.formule||'—')}</td>
       <td class="p-rem" ${L('Remise')}>${fdate(p.date_remise)}</td>
-      <td class="p-ret" ${L('Retour prévu')}>${fdate(p.date_retour_prevue)}</td>
+      <td class="p-ret" ${L('Retour prévu')}>${fdate(p.date_retour_prevue)}${p.etat_confirme_at?` <i class="ti ti-shield-check" title="${TR('État confirmé par le distributeur le')} ${fd(String(p.etat_confirme_at).slice(0,10))}" style="color:var(--success)"></i>`:p.etat_demande_at?` <i class="ti ti-hourglass" title="${TR('Confirmation d’état demandée le')} ${fd(String(p.etat_demande_at).slice(0,10))} — ${TR('en attente')}" style="color:var(--warning)"></i>`:''}</td>
       <td class="p-stat" ${L('Statut')}><div class="p-statw"><span style="white-space:nowrap">${pretStatutIcons(p)}${sign}</span>${relance}</div></td>
       <td class="p-act"><div class="p-btns">
         <button class="btn sm" title="Aperçu" onclick="apercuPret(${p.id})"><i class="ti ti-eye"></i></button>
@@ -9956,6 +9958,7 @@ async function modalPret(id, prefillClientId){
         </div>
         ${p.date_livraison_effective?`<div style="font-size:12px;color:#15803d;margin-top:6px"><i class="ti ti-check"></i> ${TR('Prêt démarré le')} ${fd(String(p.date_livraison_effective).slice(0,10))} — ${TR('retour prévu le')} ${fd(String(p.date_retour_prevue||'').slice(0,10))}</div>`:''}
       </div>`:''}
+      ${id?`<div id="etat-zone-prets" style="margin:0 0 12px"></div>`:''}
       <div class="form-group"><label class="form-label">${TR('Observations sur l\'état initial')}</label><textarea class="form-input" id="pret-obs" rows="2">${esc(p.observations||'')}</textarea></div>
       <div class="form-group"><label class="form-label">${TR("Conditions particulières de l'essai")} <span style="font-weight:400;color:var(--text3)">(${TR('reprises de la description Pennylane de la référence ESSAI-… — une condition par ligne')})</span></label>
         <textarea class="form-input" id="pret-conditions" rows="5" style="font-size:13px">${esc(p.conditions_essai||'')}</textarea></div>
@@ -9971,8 +9974,110 @@ async function modalPret(id, prefillClientId){
   pretMajTotal();
   pretMajRetour();
   if(p.client_id) majContratCadreHint(p.client_id);
+  if(id) etatZone('prets', id);
 }
 window.modalPret = modalPret;
+
+// ── Retour d'un fauteuil : confirmation d'état par le distributeur (transferts, prêts) ──
+// Même fonctionnement que la confirmation des commandes : on demande par mail, puis on glisse sa réponse (Outlook).
+function _etatUrl(prefix, id, quoi, docId){
+  const base = prefix==='prets' ? '/prets/'+id+'/etat' : '/transferts/'+id+'/etat';
+  return quoi==='demande' ? base+'/demande' : quoi==='doc' ? base+'/'+docId : base;
+}
+async function etatZone(prefix, id){
+  const z=document.getElementById('etat-zone-'+prefix); if(!z) return;
+  let r={docs:[]}; try{ r=await API.get(_etatUrl(prefix,id)); }catch(_){}
+  const docs=r.docs||[];
+  const fdt=iso=>{ if(!iso) return ''; const d=new Date(iso); return isNaN(d)?'':d.toLocaleDateString('fr-FR')+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}); };
+  const ico=m=>/outlook|rfc822/.test(m||'')?'ti-mail':/pdf/.test(m||'')?'ti-file-type-pdf':/image/.test(m||'')?'ti-photo':'ti-file-text';
+  const etat = r.etat_confirme_at ? `<span class="badge g" style="font-size:11.5px"><i class="ti ti-shield-check"></i> ${TR('État confirmé le')} ${fdt(r.etat_confirme_at).slice(0,10)}</span>`
+    : r.etat_demande_at ? `<span class="badge attente" style="font-size:11.5px"><i class="ti ti-hourglass"></i> ${TR('Demandée le')} ${fdt(r.etat_demande_at).slice(0,10)}${r.etat_demande_a?' ('+esc(r.etat_demande_a)+')':''} — ${TR('en attente de réponse')}</span>`
+    : `<span style="font-size:12px;color:var(--text3)">${TR('Pas encore demandée')}</span>`;
+  z.innerHTML=`<div style="border:0.5px solid var(--border-s);border-radius:10px;padding:10px 12px;background:var(--surface)">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <span style="font-size:13px;font-weight:700"><i class="ti ti-package" style="color:var(--accent)"></i> ${TR('Retour : confirmation d’état du distributeur')}</span>
+      ${etat}<span style="flex:1"></span>
+      ${r.etat_confirme_at?'':`<button class="btn sm" type="button" onclick="etatDemande('${prefix}',${id})" title="${TR('Bon état général, carton d’origine avec mousses de protection, accessoires')}"><i class="ti ti-mail-forward"></i> ${r.etat_demande_at?TR('Relancer'):TR('Demander la confirmation')}</button>`}
+    </div>
+    ${docs.map(d=>{ const a=d.apercu||{}; return `<div style="border:0.5px solid var(--border-s);border-radius:8px;padding:7px 10px;margin-bottom:6px">
+      <div style="display:flex;align-items:center;gap:8px"><i class="ti ${ico(d.mime)}" style="color:var(--accent)"></i>
+        <a href="/api/documents-signes/fichier/${d.id}" target="_blank" rel="noopener" style="font-weight:600;color:var(--accent);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(a.objet||d.nom||'')}</a>
+        <span style="font-size:11.5px;color:var(--text3);white-space:nowrap">${esc(a.date?fdt(a.date):fdt(d.created_at))}</span>
+        <button class="btn sm" type="button" title="${TR('Supprimer')}" onclick="etatSupprimer('${prefix}',${id},${d.id})"><i class="ti ti-trash"></i></button></div>
+      ${a.de?`<div style="font-size:12px;color:var(--text2);margin-top:3px">${TR('De')} : ${esc(a.de)}</div>`:''}
+      ${a.texte?`<details style="margin-top:4px"><summary style="cursor:pointer;font-size:12px;color:var(--text2)">${esc(a.texte.replace(/\s+/g,' ').slice(0,110))}${a.texte.length>110?'…':''}</summary><div style="white-space:pre-wrap;font-size:12.5px;max-height:240px;overflow:auto;margin-top:4px;padding:6px 8px;background:var(--bg);border-radius:6px">${esc(a.texte)}</div></details>`:''}
+      ${a.erreur?`<div style="font-size:12px;color:var(--warning)">${esc(a.erreur)} — ${TR('le fichier reste téléchargeable')}</div>`:''}</div>`; }).join('')}
+    <div tabindex="0" style="border:1.5px dashed var(--border);border-radius:8px;padding:10px;text-align:center;font-size:13px;color:var(--text2);cursor:pointer;outline:none"
+      ondragover="event.preventDefault();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor=''"
+      ondrop="event.preventDefault();this.style.borderColor='';etatDepot('${prefix}',${id},event.dataTransfer)"
+      onpaste="etatDepot('${prefix}',${id},event.clipboardData,event)"
+      onclick="if(event.target===this||event.target.tagName==='SPAN'||event.target.tagName==='I')document.getElementById('etat-file-${prefix}').click()">
+      <i class="ti ti-mail-down" style="font-size:18px;color:var(--accent)"></i>
+      <span>${TR('Glissez ici la réponse du distributeur depuis Outlook')}</span><br>
+      <span style="font-size:11.5px;color:var(--text3)">${TR('ou cliquez pour choisir un fichier (.msg, .eml, PDF, photo) · ou cliquez puis Ctrl+V pour coller une capture')}</span>
+      <input type="file" id="etat-file-${prefix}" accept=".msg,.eml,.pdf,.png,.jpg,.jpeg,.webp,.txt,message/rfc822,application/pdf,image/*" multiple style="display:none" onchange="etatDepot('${prefix}',${id},{files:this.files});this.value=''">
+    </div>
+    <details style="margin-top:6px"><summary style="cursor:pointer;font-size:12px;color:var(--text2)">${TR('…ou coller le texte de la réponse')}</summary>
+      <textarea class="form-input" id="etat-texte-${prefix}" rows="3" style="margin-top:6px"></textarea>
+      <button class="btn sm" type="button" style="margin-top:6px" onclick="etatTexte('${prefix}',${id})"><i class="ti ti-device-floppy"></i>${TR('Enregistrer le texte')}</button></details>
+    <div id="etat-msg-${prefix}" style="font-size:12px;margin-top:4px"></div></div>`;
+}
+async function etatDepot(prefix, id, dt, ev){
+  const fichiers=[...((dt&&dt.files)||[])], msg=document.getElementById('etat-msg-'+prefix);
+  if(!fichiers.length){
+    const t=dt && dt.getData ? (dt.getData('text/plain')||'') : '';
+    if(ev && t.trim()){ ev.preventDefault(); const ta=document.getElementById('etat-texte-'+prefix); if(ta){ ta.value=t; ta.closest('details').open=true; ta.focus(); } return; }
+    if(ev) return;
+    if(msg) msg.innerHTML=`<span style="color:var(--warning)">${TR("Outlook n'a pas transmis le mail au navigateur. Glissez-le d'abord sur le bureau, puis déposez le fichier ici.")}</span>`;
+    return;
+  }
+  if(ev) ev.preventDefault();
+  for(const f of fichiers){
+    if(f.size>15*1024*1024){ toast(TR('Fichier trop lourd (15 Mo max)')+' : '+f.name,'ti-alert-circle','var(--danger)'); continue; }
+    if(msg) msg.innerHTML=`<i class="ti ti-loader-2"></i> ${TR('Enregistrement de')} ${esc(f.name||TR('la capture'))}…`;
+    try{ const data=await _lireDataURL(f); const nom=f.name || ('capture-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.png');
+      await API.post(_etatUrl(prefix,id),{ fichier:{ nom, data } }); }
+    catch(e){ if(msg) msg.innerHTML=`<span style="color:var(--danger)">${esc(e.message)}</span>`; return; }
+  }
+  toast(TR('Réponse du distributeur enregistrée : état confirmé'),'ti-shield-check','var(--success)'); etatZone(prefix,id);
+}
+async function etatTexte(prefix, id){
+  const t=(document.getElementById('etat-texte-'+prefix)||{}).value||'';
+  if(!t.trim()){ alert(TR('Collez d’abord le texte du mail.')); return; }
+  try{ await API.post(_etatUrl(prefix,id),{ texte:t }); toast(TR('Réponse du distributeur enregistrée : état confirmé'),'ti-shield-check','var(--success)'); etatZone(prefix,id); }
+  catch(e){ alert(e.message); }
+}
+async function etatSupprimer(prefix, id, docId){
+  if(!confirm(TR('Supprimer ce document ?'))) return;
+  try{ await API.del(_etatUrl(prefix,id,'doc',docId)); etatZone(prefix,id); }catch(e){ alert(e.message); }
+}
+// Demande de confirmation : aperçu modifiable dans une fenêtre superposée (le formulaire ouvert reste en place)
+async function etatDemande(prefix, id){
+  let a; try{ a=await API.post(_etatUrl(prefix,id,'demande'),{apercu:true}); }catch(e){ toast(e.message,'ti-alert-circle','var(--danger)'); return; }
+  const ov=document.createElement('div'); ov.id='etat-dem-ov';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:10050;display:flex;align-items:center;justify-content:center';
+  ov.innerHTML=`<div style="background:#fff;border-radius:14px;width:680px;max-width:94vw;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.25)">
+    <div style="padding:14px 18px;border-bottom:0.5px solid var(--border);font-weight:700"><i class="ti ti-mail-forward" style="color:var(--accent)"></i> ${TR('Demander la confirmation d’état')} — ${esc(a.distributeur||'')}</div>
+    <div style="padding:14px 18px;overflow:auto">
+      <label class="form-label">${TR('À')}</label><input class="form-input" id="etd-to" value="${esc(a.to||'')}" placeholder="adresse@exemple.fr" style="margin-bottom:8px">
+      <label class="form-label">${TR('Objet')}</label><input class="form-input" id="etd-subj" value="${esc(a.subject||'')}" style="margin-bottom:8px">
+      <div id="etd-body" contenteditable="true" style="border:1px solid var(--border);border-radius:8px;padding:12px;max-height:380px;overflow:auto;outline:none"></div>
+      <div style="font-size:12px;color:var(--text3);margin-top:6px">${TR('Copie à')} sav@eloflex.fr · ${TR('texte modifiable avant envoi')}</div>
+      <div id="etd-msg" style="font-size:13px;margin-top:6px"></div></div>
+    <div style="padding:12px 18px;border-top:0.5px solid var(--border);display:flex;justify-content:flex-end;gap:8px">
+      <button class="btn" onclick="document.getElementById('etat-dem-ov').remove()">${TR('Annuler')}</button>
+      <button class="btn primary" id="etd-go" onclick="etatDemandeEnvoyer('${prefix}',${id})"><i class="ti ti-send"></i>${TR('Envoyer')}</button></div></div>`;
+  document.body.appendChild(ov); document.getElementById('etd-body').innerHTML=a.html;
+}
+async function etatDemandeEnvoyer(prefix, id){
+  const to=gv('etd-to').trim(), m=document.getElementById('etd-msg'), b=document.getElementById('etd-go');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+/.test(to)){ m.innerHTML='<span style="color:var(--danger)">'+TR('Adresse e-mail invalide')+'</span>'; return; }
+  b.disabled=true; m.innerHTML='<i class="ti ti-loader-2"></i> '+TR('Envoi…');
+  try{ await API.post(_etatUrl(prefix,id,'demande'),{email:to,subject:gv('etd-subj'),html:document.getElementById('etd-body').innerHTML});
+    document.getElementById('etat-dem-ov').remove(); toast(TR('Demande envoyée à')+' '+to,'ti-mail-check','var(--success)'); etatZone(prefix,id); }
+  catch(e){ b.disabled=false; m.innerHTML='<span style="color:var(--danger)">'+esc(e.message)+'</span>'; }
+}
+Object.assign(window,{ etatZone, etatDepot, etatTexte, etatSupprimer, etatDemande, etatDemandeEnvoyer });
 
 function pretArticleRowHTML(a){
   a = a || {};
