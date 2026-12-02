@@ -8665,6 +8665,7 @@ function popupCarte(p) {
     (p.note_interne ? '<div style="font-size:12px;color:#55554f;margin-bottom:5px;display:flex;gap:5px"><i class="ti ti-note" style="font-size:13px;color:#8a8a85"></i><span style="font-style:italic">' + _esc(p.note_interne) + '</span></div>' : '') +
     (p.lien_type === 'nom' ? ((p.noms_rattaches||[]).length ? '<details style="font-size:11.5px;color:#8a8a85;margin-bottom:5px"><summary style="cursor:pointer;list-style-position:inside">' + TR('Rapproché par nom') + ' (' + (p.noms_rattaches||[]).length + ')</summary><div style="max-height:90px;overflow:auto;margin-top:3px">' + _esc((p.noms_rattaches||[]).join(', ')) + '</div></details>' : '')
       : p.lien_type !== 'client' ? '<div style="font-size:11.5px;color:#b45309;margin-bottom:5px"><i class="ti ti-link-off" style="font-size:12px"></i> ' + TR("Aucune commande rattachée — liez ce point à un client pour fiabiliser") + '</div>' : '') +
+    (!p.client_id ? '<button onclick="carteCreerFiche(' + p.id + ')" style="width:100%;background:#fff7ed;color:#9a3412;border:0.5px solid #fdba74;border-radius:6px;padding:6px 0;font-size:12.5px;cursor:pointer;margin-bottom:6px"><i class="ti ti-user-plus"></i> ' + TR("Créer la fiche distributeur (pour les demandes d'info)") + '</button>' : '') +
     // Actions : une principale, deux secondaires, pied discret
     '<div style="margin-top:8px">' +
       (p.client_id ? '<button onclick="ouvrirFicheDistrib(' + p.client_id + ')" style="width:100%;background:#16a34a;color:#fff;border:none;border-radius:6px;padding:7px 0;font-size:13px;font-weight:500;cursor:pointer;margin-bottom:6px"><i class="ti ti-user"></i> ' + TR("Voir la fiche complète") + '</button>' : '') +
@@ -9250,7 +9251,9 @@ function modalPointCarte(id) {
             '<input type="hidden" id="pc-client" value="' + (p&&p.client_id?p.client_id:'') + '">' +
             '<div id="pc-client-drop" class="piece-dropdown" style="display:none"></div>' +
           '</div>' +
-          '<div style="font-size:12px;color:#999;margin-top:3px">'+TR("Lier au client garantit que ses ventes s'affichent, même si l'orthographe diffère. Laisser vide = rattachement par nom.")+'</div></div>' +
+          '<div style="font-size:12px;color:#999;margin-top:3px">'+TR("Lier au client garantit que ses ventes s'affichent, même si l'orthographe diffère.")+'</div>' +
+          (p && p.client_id ? '' : '<label style="display:flex;align-items:flex-start;gap:7px;margin-top:6px;font-size:13px;cursor:pointer"><input type="checkbox" id="pc-creer-fiche" checked style="margin-top:2px"><span>'+TR("Sans client choisi : créer la fiche distributeur automatiquement (e-mail, téléphone, adresse, position) — nécessaire pour les demandes d'info")+'</span></label>') +
+        '</div>' +
         '<div><label style="font-size:13px;color:#666;display:block;margin-bottom:3px">Adresse</label><input id="pc-adresse" value="' + (p&&p.adresse?_esc(p.adresse):'') + '" style="width:100%;border:0.5px solid #cfcfca;border-radius:7px;padding:7px 9px;font-size:14px"></div>' +
         '<div style="display:flex;gap:8px"><div style="width:110px"><label style="font-size:13px;color:#666;display:block;margin-bottom:3px">Code postal</label><input id="pc-cp" value="' + (p&&p.cp?_esc(p.cp):'') + '" style="width:100%;border:0.5px solid #cfcfca;border-radius:7px;padding:7px 9px;font-size:14px"></div>' +
         '<div style="flex:1"><label style="font-size:13px;color:#666;display:block;margin-bottom:3px">Ville</label><input id="pc-ville" value="' + (p&&p.ville?_esc(p.ville):'') + '" style="width:100%;border:0.5px solid #cfcfca;border-radius:7px;padding:7px 9px;font-size:14px"></div></div>' +
@@ -9368,7 +9371,8 @@ function sauverPointCarte(id) {
     lat: parseFloat(document.getElementById('pc-lat').value),
     lng: parseFloat(document.getElementById('pc-lng').value),
     client_id: (document.getElementById('pc-client') || {}).value || null,
-    pays: (document.getElementById('pc-pays') || {}).value || 'France'
+    pays: (document.getElementById('pc-pays') || {}).value || 'France',
+    creer_fiche: !!(document.getElementById('pc-creer-fiche') || {}).checked
   };
   if (!data.nom || isNaN(data.lat) || isNaN(data.lng)) {
     alert('Nom, latitude et longitude sont obligatoires.');
@@ -9404,12 +9408,27 @@ function sauverPointCarte(id) {
         // Modification d'un point existant : on garde la vue actuelle (pas de recadrage France).
         // Nouveau point : rechargement complet pour l'intégrer proprement.
         if (id) rafraichirPointsCarte(); else chargerPoints();
-        if (typeof toast === 'function') toast(id ? 'Distributeur modifié' : 'Distributeur ajouté', 'ti-check', 'var(--success)');
+        if (typeof toast === 'function') toast((id ? TR('Distributeur modifié') : TR('Distributeur ajouté')) + (d.point && d.point.fiche_creee ? ' — ' + TR('fiche distributeur créée') : ''), 'ti-check', 'var(--success)');
+        if (window._clientsCache) window._clientsCache = null;
       });
     })
     .catch(function(e){ alert(TR('Erreur : ') + e.message); });
 }
 window.sauverPointCarte = sauverPointCarte;
+// Point de la carte sans fiche : création (ou rattachement à la fiche du même nom) en un clic
+function carteCreerFiche(pointId) {
+  fetch('/api/carte/points/' + pointId + '/creer-fiche', { method: 'POST' })
+    .then(function(r){ return r.json(); })
+    .then(function(d){
+      if (!d.ok) { alert(TR('Erreur : ') + (d.error || 'inconnue')); return; }
+      if (window._clientsCache) window._clientsCache = null;
+      if (_carteMap) _carteMap.closePopup();
+      rafraichirPointsCarte();
+      if (typeof toast === 'function') toast(d.cree ? TR('Fiche distributeur créée et reliée au point') : TR('Point relié à la fiche distributeur existante'), 'ti-check', 'var(--success)');
+    })
+    .catch(function(e){ alert(TR('Erreur : ') + e.message); });
+}
+window.carteCreerFiche = carteCreerFiche;
 
 function supprimerPointCarte(id) {
   var p = _cartePoints.find(function(x){ return x.id === id; });

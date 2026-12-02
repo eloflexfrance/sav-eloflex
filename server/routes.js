@@ -7787,6 +7787,36 @@ router.get('/carte/reseaux', requireAuth, async (req, res) => {
 
 // ── Fin Carte ─────────────────────────────────────────────────────
 
+// ── Fiche distributeur créée à partir d'un point de la carte (lien par identifiant, plus de rapprochement par nom) ──
+async function _creerFicheDepuisPoint(pt) {
+  const token = crypto.randomBytes(20).toString('hex');
+  const cl = await db.run(
+    `INSERT INTO clients (nom, email, tel, portable, adresse, cp, ville, pays, type, token_portail, sur_carte, reseau_carte, lat, lng, geocoded_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Distributeur',$9,TRUE,$10,$11,$12,NOW()) RETURNING id`,
+    [pt.nom, pt.email || null, fmtTel(pt.tel) || null, fmtTel(pt.portable) || null, pt.adresse || null, pt.cp || null, pt.ville || null,
+     pt.pays || 'France', token, pt.reseau || 'base', pt.lat, pt.lng]);
+  await db.run('UPDATE distributeurs_carte SET client_id=$1, updated_at=NOW() WHERE id=$2', [cl.id, pt.id]);
+  return cl.id;
+}
+// Point relié à une fiche : la fiche récupère les coordonnées du point qui lui manquent (e-mail, téléphones, adresse, position)
+async function _completerFicheDepuisPoint(clientId, pt) {
+  if (!clientId || !pt) return;
+  await db.run(`UPDATE clients SET email=COALESCE(NULLIF(email,''),$2), tel=COALESCE(NULLIF(tel,''),$3), portable=COALESCE(NULLIF(portable,''),$4),
+      adresse=COALESCE(NULLIF(adresse,''),$5), cp=COALESCE(NULLIF(cp,''),$6), ville=COALESCE(NULLIF(ville,''),$7), lat=COALESCE(lat,$8), lng=COALESCE(lng,$9)
+    WHERE id=$1`, [clientId, pt.email || null, fmtTel(pt.tel) || null, fmtTel(pt.portable) || null, pt.adresse || null, pt.cp || null, pt.ville || null, pt.lat, pt.lng]);
+}
+// Bouton « Créer la fiche » d'un point existant sans fiche
+router.post('/carte/points/:id/creer-fiche', requireAuth, async (req, res) => {
+  try {
+    const pt = await db.get('SELECT * FROM distributeurs_carte WHERE id=$1', [req.params.id]);
+    if (!pt) return res.status(404).json({ error: 'Point introuvable' });
+    if (pt.client_id) return res.json({ ok: true, client_id: pt.client_id, deja: true });
+    const c = await _diTrouverClient(pt.nom);
+    if (c) { await db.run('UPDATE distributeurs_carte SET client_id=$1, updated_at=NOW() WHERE id=$2', [c.id, pt.id]); await _completerFicheDepuisPoint(c.id, pt); return res.json({ ok: true, client_id: c.id, relie: true }); }
+    res.json({ ok: true, client_id: await _creerFicheDepuisPoint(pt), cree: true });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ── CRUD point carte (ajout/modif/suppression manuelle) ──────────
 router.post('/carte/points', requireAuth, async (req, res) => {
   try {
@@ -7802,6 +7832,9 @@ router.post('/carte/points', requireAuth, async (req, res) => {
       [reseau, nom, adresse||null, cp||null, ville||null, tel||null, portable||null, email||null,
        parseFloat(lat), parseFloat(lng), client_id || null, pays || 'France']
     );
+    // Pas de fiche au même nom : on la crée (option cochée par défaut), reliée au point par son identifiant
+    if (row && !row.client_id && req.body.creer_fiche) { row.client_id = await _creerFicheDepuisPoint(row); row.fiche_creee = true; }
+    else if (row && row.client_id) await _completerFicheDepuisPoint(row.client_id, row);
     res.json({ ok: true, point: row });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -7820,6 +7853,8 @@ router.put('/carte/points/:id', requireAuth, async (req, res) => {
        client_id ? parseInt(client_id) : null, pays||null, req.params.id, portable||null]
     );
     if (!row) return res.status(404).json({ error: 'Point introuvable' });
+    if (!row.client_id && req.body.creer_fiche) { row.client_id = await _creerFicheDepuisPoint(row); row.fiche_creee = true; }
+    else if (row.client_id) await _completerFicheDepuisPoint(row.client_id, row);
     res.json({ ok: true, point: row });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
