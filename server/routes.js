@@ -7790,9 +7790,12 @@ router.get('/carte/reseaux', requireAuth, async (req, res) => {
 // ── CRUD point carte (ajout/modif/suppression manuelle) ──────────
 router.post('/carte/points', requireAuth, async (req, res) => {
   try {
-    const { reseau, nom, adresse, cp, ville, tel, portable, email, lat, lng, client_id, pays } = req.body;
+    const { reseau, nom, adresse, cp, ville, tel, portable, email, lat, lng, pays } = req.body;
+    let { client_id } = req.body;
     if (!reseau || !nom || lat == null || lng == null)
       return res.status(400).json({ error: 'reseau, nom, lat, lng requis' });
+    // Fiche distributeur au même nom (même département) : le point y est relié automatiquement
+    if (!client_id) { try { const c = await _diTrouverClient(nom); if (c) { const f = await db.get('SELECT cp FROM clients WHERE id=$1', [c.id]); if (!cp || !f.cp || String(f.cp).slice(0, 2) === String(cp).slice(0, 2)) client_id = c.id; } } catch (_) {} }
     const row = await db.get(
       `INSERT INTO distributeurs_carte (reseau, nom, adresse, cp, ville, tel, portable, email, lat, lng, client_id, pays)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
@@ -7920,7 +7923,20 @@ async function syncClientCarte(clientId) {
   const cl = await db.get('SELECT * FROM clients WHERE id=$1', [clientId]);
   if (!cl) return { ok: false, reason: 'client introuvable' };
 
-  const existant = await db.get('SELECT * FROM distributeurs_carte WHERE client_id=$1', [clientId]);
+  let existant = await db.get('SELECT * FROM distributeurs_carte WHERE client_id=$1', [clientId]);
+  // Point déjà créé à la main sur la carte, au même nom et non relié : on le relie à la fiche (pas de doublon)
+  if (!existant && cl.sur_carte) {
+    const orphelins = (await db.all('SELECT * FROM distributeurs_carte WHERE client_id IS NULL AND nom ILIKE $1', ['%' + String(cl.nom || '').trim().slice(0, 60).replace(/[%_]/g, '') + '%']))
+      .filter(p => normNom(p.nom) === normNom(cl.nom) && (!cl.cp || !p.cp || String(p.cp).slice(0, 2) === String(cl.cp).slice(0, 2)));
+    if (orphelins.length) {
+      existant = orphelins[0];
+      await db.run('UPDATE distributeurs_carte SET client_id=$1, updated_at=NOW() WHERE id=$2', [clientId, existant.id]);
+      // La fiche récupère les coordonnées saisies sur le point (e-mail, téléphone, position) si elle ne les a pas
+      await db.run(`UPDATE clients SET email=COALESCE(NULLIF(email,''),$2), tel=COALESCE(NULLIF(tel,''),$3), portable=COALESCE(NULLIF(portable,''),$4),
+        lat=COALESCE(lat,$5), lng=COALESCE(lng,$6) WHERE id=$1`, [clientId, existant.email || null, existant.tel || null, existant.portable || null, existant.lat, existant.lng]);
+      Object.assign(cl, await db.get('SELECT * FROM clients WHERE id=$1', [clientId]));
+    }
+  }
 
   // Décoché : on retire le point créé depuis la fiche client
   if (!cl.sur_carte) {
@@ -9417,6 +9433,8 @@ router.post('/demandes-info', requireAuth, async (req, res) => {
   try {
     const d = req.body || {};
     const statut = DI_STATUTS.includes(d.statut) ? d.statut : 'transmise';
+    if (!d.client_id && d.distributeur_nom) { try { const c = await _diTrouverClient(d.distributeur_nom); if (c) d.client_id = c.id; } catch (_) {} }
+    if (!d.client3_id && d.distributeur3_nom) { try { const c = await _diTrouverClient(d.distributeur3_nom); if (c) d.client3_id = c.id; } catch (_) {} }
     const row = await db.run(
       `INSERT INTO demandes_info (client_id, distributeur_nom, nom, ville, cp, telephone, email, annotation, statut, date_transmission, date_retour, cree_par, demande_client, relance_mail_date, relance_tel_date, client2_id, distributeur2_nom, essai_interne, client3_id, distributeur3_nom)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
@@ -9747,17 +9765,61 @@ router.post('/demandes-info/:id/relance', requireAuth, async (req, res) => {
 });
 
 // Relance TÉLÉPHONIQUE : enregistre la date (bouton téléphone sur la ligne)
+// ── Distributeur connu seulement par son nom (créé depuis la carte, fiche créée après coup…) ──
+// Fiche distributeur au même nom (préférence : avec e-mail, affichée sur la carte, la plus ancienne)
+async function _diTrouverClient(nom) {
+  const n = normNom(nom); if (!n) return null;
+  const rows = await db.all(`SELECT id, nom, email, sur_carte FROM clients WHERE type IS DISTINCT FROM 'Particulier' AND nom ILIKE $1`, ['%' + String(nom).trim().slice(0, 60).replace(/[%_]/g, '') + '%']);
+  const L = rows.filter(r => normNom(r.nom) === n);
+  L.sort((a, b) => (!!b.email - !!a.email) || (!!b.sur_carte - !!a.sur_carte) || (a.id - b.id));
+  return L[0] || null;
+}
+// Point de la carte du distributeur : relié à la fiche, sinon au même nom
+async function _diPointCarte(clientId, nom) {
+  if (clientId) { const p = await db.get('SELECT * FROM distributeurs_carte WHERE client_id=$1 ORDER BY (email IS NULL), id LIMIT 1', [clientId]); if (p) return p; }
+  const n = normNom(nom); if (!n) return null;
+  const rows = await db.all('SELECT * FROM distributeurs_carte WHERE nom ILIKE $1', ['%' + String(nom).trim().slice(0, 60).replace(/[%_]/g, '') + '%']);
+  return rows.filter(r => normNom(r.nom) === n).sort((a, b) => (!!b.email - !!a.email) || (a.id - b.id))[0] || null;
+}
+// Complète les coordonnées manquantes d'un distributeur (e-mail, téléphone, adresse, position) avec son point de la carte
+function _diCompleter(x, p) {
+  if (!x || !p) return x;
+  const vide = v => v == null || String(v).trim() === '';
+  if (vide(x.email)) x.email = p.email || x.email;
+  if (vide(x.tel)) x.tel = p.tel || x.tel;
+  if (vide(x.portable)) x.portable = p.portable || x.portable;
+  if (vide(x.adresse)) x.adresse = p.adresse || x.adresse;
+  if (vide(x.cp)) x.cp = p.cp || x.cp;
+  if (vide(x.ville)) x.ville = p.ville || x.ville;
+  if (x.lat == null || x.lng == null) { x.lat = p.lat; x.lng = p.lng; }
+  if (vide(x.nom)) x.nom = p.nom;
+  return x;
+}
+
 // ── E-mails automatiques à la création d'une demande d'info : au contact + au distributeur ──
-async function _diContexte(id) {
+async function _diContexte(id, _relu) {
   const d = await db.get(`SELECT di.*, c.id AS cid, c.nom AS c_nom, c.email AS c_email, c.tel AS c_tel, c.portable AS c_portable,
       c.adresse AS c_adresse, c.adresse2 AS c_adresse2, c.cp AS c_cp, c.ville AS c_ville, c.pays AS c_pays, c.lat AS c_lat, c.lng AS c_lng
     FROM demandes_info di LEFT JOIN clients c ON c.id = di.client_id WHERE di.id=$1`, [id]);
+  // Demande créée avec un simple nom de distributeur : rattachement à la fiche du même nom si elle existe désormais
+  if (d && !d.cid && d.distributeur_nom && !_relu) {
+    const c = await _diTrouverClient(d.distributeur_nom);
+    if (c) { await db.run('UPDATE demandes_info SET client_id=$1, updated_at=NOW() WHERE id=$2 AND client_id IS NULL', [c.id, d.id]); return _diContexte(id, true); }
+  }
+  // Coordonnées absentes de la fiche (ou pas de fiche) : on reprend celles du point de la carte
+  if (d) {
+    const pt = await _diPointCarte(d.cid, d.c_nom || d.distributeur_nom);
+    if (pt) {
+      const x = _diCompleter({ nom: d.c_nom, email: d.c_email, tel: d.c_tel, portable: d.c_portable, adresse: d.c_adresse, cp: d.c_cp, ville: d.c_ville, lat: d.c_lat, lng: d.c_lng }, pt);
+      Object.assign(d, { c_nom: x.nom, c_email: x.email, c_tel: x.tel, c_portable: x.portable, c_adresse: x.adresse, c_cp: x.cp, c_ville: x.ville, c_lat: x.lat, c_lng: x.lng, point_carte: pt.id });
+    }
+  }
   if (d && d.client2_id) {
     const c2 = await db.get(`SELECT c.id, c.nom, c.email, c.tel, c.portable, c.adresse, c.adresse2, c.cp, c.ville,
         COALESCE(c.privileges,FALSE) AS privileges, COALESCE(c.avantages,FALSE) AS avantages, COALESCE(c.lat, dc.lat) AS lat, COALESCE(c.lng, dc.lng) AS lng
       FROM clients c LEFT JOIN LATERAL (SELECT lat, lng FROM distributeurs_carte WHERE client_id=c.id AND lat IS NOT NULL LIMIT 1) dc ON TRUE
       WHERE c.id=$1`, [d.client2_id]);
-    if (c2) d.d2 = c2;
+    if (c2) d.d2 = _diCompleter(c2, await _diPointCarte(c2.id, c2.nom));
   }
   // 2e distributeur au choix (fiche liée, sinon simple nom)
   if (d && (d.client3_id || d.distributeur3_nom)) {
@@ -9765,7 +9827,10 @@ async function _diContexte(id) {
         COALESCE(c.lat, dc.lat) AS lat, COALESCE(c.lng, dc.lng) AS lng
       FROM clients c LEFT JOIN LATERAL (SELECT lat, lng FROM distributeurs_carte WHERE client_id=c.id AND lat IS NOT NULL LIMIT 1) dc ON TRUE
       WHERE c.id=$1`, [d.client3_id]) : null;
-    d.d3 = c3 || { id: null, nom: d.distributeur3_nom, email: '' };
+    let c3b = c3;
+    if (!c3b && d.distributeur3_nom) { const cc = await _diTrouverClient(d.distributeur3_nom); if (cc) c3b = await db.get('SELECT id, nom, email, tel, portable, adresse, adresse2, cp, ville, lat, lng FROM clients WHERE id=$1', [cc.id]); }
+    d.d3 = c3b || { id: null, nom: d.distributeur3_nom, email: '' };
+    _diCompleter(d.d3, await _diPointCarte(d.d3.id, d.d3.nom || d.distributeur3_nom));
   }
   if (d && d.cid && (d.c_lat == null || d.c_lng == null)) {
     // Position de la carte : celle déjà connue sur la carte des distributeurs, sinon géocodage
@@ -9928,7 +9993,7 @@ router.get('/demandes-info/:id/emails-apercu', requireAuth, async (req, res) => 
     const hist = _diHist(d);
     res.json({ id: d.id, envois: hist.filter(h => h && h.statut === 'emails').map(h => ({ date: h.date, par: h.par, detail: h.detail })),
       contact_email: d.email || '', contact_nom: d.nom || '', distrib_email: d.c_email || '',
-      distrib_nom: d.c_nom || d.distributeur_nom || '', distrib_lie: !!d.cid, position: d.c_lat != null && d.c_lng != null,
+      distrib_nom: d.c_nom || d.distributeur_nom || '', distrib_lie: !!d.cid || !!d.c_email, position: d.c_lat != null && d.c_lng != null,
       essai_interne: !!d.essai_interne, email_essai: DI_EMAIL_ESSAI,
       distrib2: d.d2 ? { nom: d.d2.nom, email: d.d2.email || '', label: _labelPremium(d.d2) } : null,
       distrib3: d.d3 ? { nom: d.d3.nom || '', email: d.d3.email || '', lie: !!d.d3.id } : null });
