@@ -3114,14 +3114,17 @@ router.delete('/retours-suede/:id', async (req, res) => {
 // ── TRANSFERTS FAUTEUILS (modèles d'exposition) ───────────────────
 router.get('/transferts', async (req, res) => {
   try {
+    await require('./pret-retour').assurer(db);
     const list = await db.all(`
       SELECT tr.*, f.modele, f.serie,
         cd.nom AS client_depart_nom, ca.nom AS client_arrivee_nom,
-        (SELECT COUNT(*)::int FROM transferts_documents d WHERE d.transfert_id=tr.id) AS nb_documents
+        (SELECT COUNT(*)::int FROM transferts_documents d WHERE d.transfert_id=tr.id) AS nb_documents,
+        pr.statut AS pret_statut, pr.date_retour_prevue AS pret_date_retour_prevue
       FROM transferts_fauteuils tr
       LEFT JOIN fauteuils f ON f.id=tr.fauteuil_id
       LEFT JOIN clients cd ON cd.id=tr.client_depart_id
       LEFT JOIN clients ca ON ca.id=tr.client_arrivee_id
+      LEFT JOIN prets pr ON pr.id=tr.pret_id
       ORDER BY tr.created_at DESC
     `);
     res.json(list);
@@ -3166,6 +3169,7 @@ router.post('/transferts', async (req, res) => {
     }
 
     await _majTransfertTransport(r, req.body);
+    await require('./pret-retour').apresEnregistrement(db, r, req.body, null);
     res.status(201).json(r);
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -3187,6 +3191,7 @@ router.put('/transferts/:id', async (req, res) => {
     );
 
     await _majTransfertTransport(r, req.body);
+    await require('./pret-retour').apresEnregistrement(db, r, req.body, before);
     // Si le statut passe à "Arrivé" (transition), rattacher le fauteuil au nouveau distributeur
     if (statut === 'Arrivé' && before?.statut !== 'Arrivé') {
       await db.run('UPDATE fauteuils SET client_id=$1, updated_at=NOW() WHERE id=$2',
@@ -3304,7 +3309,7 @@ router.post('/transferts/:id/mail', async (req, res) => {
       subject: String(b.subject || subject).slice(0, 250), html: (typeof b.html === 'string' && b.html.trim()) ? b.html.slice(0, 400000) : html,
       attachments: docs.map(d => ({ name: d.nom, content: Buffer.from(d.data).toString('base64') })) });
     const st = (t.statut === 'En préparation' && !retour) ? t.statut : t.statut;
-    if (retour) { try { await require('./etat-retour').assurer(db); await db.run('UPDATE transferts_fauteuils SET etat_demande_at=NOW(), etat_demande_a=$2 WHERE id=$1', [t.id, dest]); } catch (_) {} }
+    if (retour) { try { await require('./etat-retour').assurer(db); await db.run('UPDATE transferts_fauteuils SET etat_demande_at=NOW(), etat_demande_a=$2 WHERE id=$1', [t.id, dest]); await require('./pret-retour').syncEtat(db, t.id); } catch (_) {} }
     await db.run(`UPDATE transferts_fauteuils SET mail_envoye_at=NOW(), mail_envoye_a=$2, updated_at=NOW(),
       notes=TRIM(BOTH E'\n' FROM COALESCE(notes,'') || E'\n' || $3) WHERE id=$1`,
       [t.id, dest, `Mail ${retour ? 'd’enlèvement' : 'd’expédition'} envoyé à ${dest} le ${new Date().toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' })}${docs.length ? ' (' + docs.length + ' pièce(s) jointe(s))' : ''}`]);
@@ -8700,10 +8705,19 @@ function _contratPublic(cc) {
 // Liste des prêts (avec nom distributeur à jour)
 router.get('/prets', requireAuth, async (req, res) => {
   try {
+    await require('./pret-retour').assurer(db);
+    // + transfert de retour lié (le plus récent) : retour en cours / retourné
     const rows = await db.all(
       `SELECT p.*, c.nom AS client_nom_actuel, c.email AS client_email_actuel, u.nom AS signataire_eloflex,
-              (SELECT COUNT(*)::int FROM documents_signes d WHERE d.objet='pret' AND d.objet_id=p.id) AS nb_docs
+              (SELECT COUNT(*)::int FROM documents_signes d WHERE d.objet='pret' AND d.objet_id=p.id) AS nb_docs,
+              rt.id AS retour_transfert_id, rt.statut AS retour_statut, rt.date_depart AS retour_date_depart,
+              rt.date_arrivee AS retour_date_arrivee, rt.transporteur AS retour_transporteur, rt.num_suivi AS retour_num_suivi,
+              rt.reference_transport AS retour_reference, rt.creneau_enlevement AS retour_creneau,
+              rt.date_livraison_estimee AS retour_livraison_estimee, rta.nom AS retour_arrivee_nom
        FROM prets p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.cree_par
+       LEFT JOIN LATERAL (SELECT * FROM transferts_fauteuils t WHERE t.pret_id = p.id AND COALESCE(t.statut,'') <> 'Annulé'
+                          ORDER BY t.id DESC LIMIT 1) rt ON TRUE
+       LEFT JOIN clients rta ON rta.id = rt.client_arrivee_id
        ORDER BY p.created_at DESC`);
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -10281,6 +10295,7 @@ require('./inventaires')(router, { db, addAlerte });
 require('./commande-confirmations')(router, { db });
 // Retour d'un fauteuil : confirmation d'état par le distributeur (transferts, prêts)
 require('./etat-retour')(router, { db, sendBrevoMail, signature: SIGNATURE_EMAIL_HTML });
+require('./pret-retour')(router, { db });
 _secu.monterAdmin(router, { adminOnly });
 require('./commandes-suede-po')(router, { db, adminOrOp, envoyerEmailPret, SIGNATURE_EMAIL_HTML: () => SIGNATURE_EMAIL_HTML });
 // ── Transferts de stock Lagord → Paris (bon de transfert + stock Paris) ──

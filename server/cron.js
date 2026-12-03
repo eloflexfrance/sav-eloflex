@@ -115,6 +115,7 @@ async function runDailyChecks() {
     //    Prêt long terme → rappel périodique récurrent (bilan trimestriel, ~90 j)
     let pretsDus = [];
     try {
+      await require('./pret-retour').assurer(db);   // colonne transferts_fauteuils.pret_id (retour organisé → plus de rappel)
       const essais = await db.all(
         `SELECT p.id, p.distributeur_nom, p.email, p.designation, p.num_serie, p.articles, p.date_remise,
                 p.date_retour_prevue, p.formule, c.nom AS client_nom, c.email AS client_email
@@ -122,6 +123,7 @@ async function runDailyChecks() {
          WHERE p.rappel_envoye = FALSE AND p.date_remise IS NOT NULL
            AND COALESCE(p.formule,'essai_court') = 'essai_court'
            AND p.statut IN ('envoye','signe','en_cours','prolonge','retard')
+           AND NOT EXISTS (SELECT 1 FROM transferts_fauteuils t WHERE t.pret_id=p.id AND COALESCE(t.statut,'')<>'Annulé')
            AND COALESCE(p.date_retour_prevue, p.date_remise + INTERVAL '30 days') - INTERVAL '5 days' <= NOW()`
       );
       for (const p of essais) {
@@ -137,6 +139,7 @@ async function runDailyChecks() {
          WHERE p.date_remise IS NOT NULL
            AND COALESCE(p.formule,'') = 'long_terme'
            AND p.statut IN ('envoye','signe','en_cours','prolonge')
+           AND NOT EXISTS (SELECT 1 FROM transferts_fauteuils t WHERE t.pret_id=p.id AND COALESCE(t.statut,'')<>'Annulé')
            AND COALESCE(p.dernier_rappel, p.date_remise) + INTERVAL '90 days' <= NOW()`
       );
       for (const p of longs) {

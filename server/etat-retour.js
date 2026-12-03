@@ -8,6 +8,7 @@
 // Même principe que la confirmation des commandes (Suivi commandes).
 // ─────────────────────────────────────────────────────────────────────────────
 const conf = require('./commande-confirmations');
+const pretRetour = require('./pret-retour');   // prêt ↔ transfert de retour : confirmation partagée
 const OBJ = {
   transferts: { table: 'transferts_fauteuils', objet: 'transfert_etat' },
   prets:      { table: 'prets',                objet: 'pret_etat' },
@@ -60,6 +61,15 @@ async function contexte(db, prefix, id) {
     materiel: mat, date: p.date_retour_prevue ? fr(p.date_retour_prevue) : '' };
 }
 
+// Recopie l'état sur le prêt / le transfert lié
+async function synchro(db, prefix, id) {
+  try {
+    const grp = await pretRetour.groupe(db, prefix, id);
+    const tr = grp.find(g => g.prefix === 'transferts');
+    if (tr && grp.length > 1) await pretRetour.syncEtat(db, tr.id);
+  } catch (_) {}
+}
+
 module.exports = function monter(router, { db, sendBrevoMail, signature }) {
   for (const [prefix, o] of Object.entries(OBJ)) {
     // Liste des réponses + état de la demande
@@ -68,9 +78,16 @@ module.exports = function monter(router, { db, sendBrevoMail, signature }) {
         await assurer(db);
         const r = await db.get(`SELECT etat_demande_at, etat_demande_a, etat_confirme_at FROM ${o.table} WHERE id=$1`, [req.params.id]);
         if (!r) return res.status(404).json({ error: 'Introuvable' });
-        const docs = await db.all(`SELECT d.id, d.nom, d.mime, d.taille, d.apercu, d.created_at, u.nom AS ajoute_par_nom
-          FROM documents_signes d LEFT JOIN users u ON u.id=d.ajoute_par WHERE d.objet=$1 AND d.objet_id=$2 ORDER BY d.created_at`, [o.objet, req.params.id]);
-        res.json({ ...r, docs });
+        // Prêt et transfert de retour liés : mêmes réponses affichées des deux côtés
+        const grp = await pretRetour.groupe(db, prefix, req.params.id);
+        let docs = [];
+        for (const g of grp) {
+          docs = docs.concat(await db.all(`SELECT d.id, d.nom, d.mime, d.taille, d.apercu, d.created_at, u.nom AS ajoute_par_nom, $3::text AS prefix, d.objet_id
+            FROM documents_signes d LEFT JOIN users u ON u.id=d.ajoute_par WHERE d.objet=$1 AND d.objet_id=$2`, [OBJ[g.prefix].objet, g.id, g.prefix]));
+        }
+        docs.sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+        const lie = grp[1] || null;
+        res.json({ ...r, docs, lie });
       } catch (e) { res.status(500).json({ error: e.message }); }
     });
     // Ajout de la réponse du distributeur : { fichier:{ nom, data (data-URL) } } ou { texte }
@@ -109,15 +126,20 @@ module.exports = function monter(router, { db, sendBrevoMail, signature }) {
           [o.objet, row.id, nom, mime, Math.round(data.length * 0.75), data, uid, JSON.stringify(apercu)]);
         const quand = apercu.date ? new Date(apercu.date) : new Date();
         const maj = await db.run(`UPDATE ${o.table} SET etat_confirme_at=COALESCE(etat_confirme_at,$2) WHERE id=$1 RETURNING etat_confirme_at`, [row.id, quand]);
+        await synchro(db, prefix, row.id);
         res.json({ ok: true, doc, etat_confirme_at: maj && maj.etat_confirme_at });
       } catch (e) { res.status(500).json({ error: e.message }); }
     });
     router.delete(`/${prefix}/:id/etat/:docId`, async (req, res) => {
       try {
         await assurer(db);
-        await db.run(`DELETE FROM documents_signes WHERE id=$1 AND objet=$2 AND objet_id=$3`, [req.params.docId, o.objet, req.params.id]);
-        const reste = await db.get(`SELECT COUNT(*)::int AS n FROM documents_signes WHERE objet=$1 AND objet_id=$2`, [o.objet, req.params.id]);
-        if (!reste.n) await db.run(`UPDATE ${o.table} SET etat_confirme_at=NULL WHERE id=$1`, [req.params.id]);
+        const grp = await pretRetour.groupe(db, prefix, req.params.id);
+        let reste = 0;
+        for (const g of grp) {
+          await db.run(`DELETE FROM documents_signes WHERE id=$1 AND objet=$2 AND objet_id=$3`, [req.params.docId, OBJ[g.prefix].objet, g.id]);
+          reste += (await db.get(`SELECT COUNT(*)::int AS n FROM documents_signes WHERE objet=$1 AND objet_id=$2`, [OBJ[g.prefix].objet, g.id])).n;
+        }
+        if (!reste) for (const g of grp) await db.run(`UPDATE ${OBJ[g.prefix].table} SET etat_confirme_at=NULL WHERE id=$1`, [g.id]);
         res.json({ ok: true });
       } catch (e) { res.status(500).json({ error: e.message }); }
     });
@@ -141,6 +163,7 @@ module.exports = function monter(router, { db, sendBrevoMail, signature }) {
         await sendBrevoMail({ from: 'sav@eloflex.fr', fromName: 'Eloflex France — SAV', to: dest, cc: 'sav@eloflex.fr',
           subject: String(b.subject || subject).slice(0, 250), html: (typeof b.html === 'string' && b.html.trim()) ? b.html.slice(0, 400000) : html });
         await db.run(`UPDATE ${o.table} SET etat_demande_at=NOW(), etat_demande_a=$2 WHERE id=$1`, [req.params.id, dest]);
+        await synchro(db, prefix, req.params.id);
         res.json({ ok: true, to: dest });
       } catch (e) { res.status(500).json({ error: e.response && e.response.data ? JSON.stringify(e.response.data).slice(0, 300) : e.message }); }
     });

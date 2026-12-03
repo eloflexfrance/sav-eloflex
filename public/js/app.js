@@ -39,6 +39,15 @@ const moisLabel = ym => {
   return `${names[parseInt(m,10)-1]} ${y.slice(2)}`;
 };
 const esc = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+// Plusieurs adresses dans un même champ (« a@x.fr; b@y.fr », virgule, espace, « / », retour à la ligne) :
+// un lien mailto par adresse, pour écrire à une seule d'entre elles.
+function mailsListe(v){ return String(v||'').split(/[,;\s\/]+/).map(x=>x.trim().replace(/^[<(]+|[>).]+$/g,'')).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)); }
+function mailLiens(v, style, sep){
+  const l = mailsListe(v); const st = style || 'color:var(--accent);text-decoration:none';
+  if(!l.length) return esc(v||'');
+  return l.map(m=>`<a href="mailto:${esc(m)}" style="${st}" title="${esc(m)}">${esc(m)}</a>`).join(sep || '<br>');
+}
+window.mailsListe = mailsListe; window.mailLiens = mailLiens;
 // Classe couleur du badge d'intervention (les statuts sont stockés en français). Ouvert=bleu · Fermé=vert · Facturé=violet · En attente=orange.
 const sc  = s => s==='Ouvert'?'ouvert':s==='Fermé'?'ferme':s==='Facturé'?'facture':s==='En attente'?'attente':'ouvert';
 const $   = id => document.getElementById(id);
@@ -915,7 +924,7 @@ function ficheDistributeurBloc(cl){
     <div>
       ${row('ti-phone', TR('Téléphone'), cl.tel?`<a href="tel:${esc(telHref(cl.tel))}" style="color:inherit;text-decoration:none">${esc(fmtTel(cl.tel))}</a>`:'<span style="color:var(--text3)">—</span>')}
       ${cl.portable?row('ti-device-mobile', TR('Portable'), `<a href="tel:${esc(telHref(cl.portable))}" style="color:inherit;text-decoration:none">${esc(fmtTel(cl.portable))}</a>`):''}
-      ${row('ti-mail', TR('Mail'), cl.email?`<a href="mailto:${esc(cl.email)}" style="color:var(--accent);text-decoration:none">${esc(cl.email)}</a>`:'<span style="color:var(--text3)">—</span>')}
+      ${row('ti-mail', TR('Mail'), cl.email?mailLiens(cl.email):'<span style="color:var(--text3)">—</span>')}
       ${row('ti-user', TR('Personne de contact'), cl.contact?esc(cl.contact):'<span style="color:var(--text3)">—</span>')}
       ${row('ti-users-group', TR("Groupe d'appartenance"), cl.reseau_carte?esc(cl.reseau_carte):'<span style="color:var(--text3)">—</span>')}
       ${cl.type!=='Particulier'?row('ti-id-badge-2', TR('SIREN / SIRET'), (cl.siren||cl.siret)?`<span class="mono">${esc(cl.siren||'')}${cl.siret?(cl.siren?' · ':'')+esc(cl.siret):''}</span>`:'<span style="color:#d97706">'+TR('à renseigner')+'</span>'):''}
@@ -5500,7 +5509,7 @@ async function renderTransferts(ttl,c,a){
       <td>${tr.date_arrivee?fd(tr.date_arrivee):'—'}</td>
       <td>${esc(tr.transporteur||'—')}</td>
       <td class="mono" style="font-size:12px">${tr.num_suivi?`${esc(tr.num_suivi)} <a href="${lienhSuiviInter(tr.transporteur,tr.num_suivi)}" target="_blank" rel="noopener" onclick="event.stopPropagation()"><i class="ti ti-external-link" style="color:var(--accent)"></i></a>`:'—'}</td>
-      <td><span class="badge ${scT[tr.statut]||''}">${stTr[tr.statut]||esc(tr.statut)}</span>${tr.nb_documents?` <i class="ti ti-paperclip" title="${tr.nb_documents} ${TR('document(s) transporteur')}" style="color:var(--text3)"></i>`:''}${tr.mail_envoye_at?` <i class="ti ti-mail-check" title="${TR('Distributeur prévenu le')} ${fd(String(tr.mail_envoye_at).slice(0,10))}" style="color:var(--success)"></i>`:''}${tr.etat_confirme_at?` <i class="ti ti-shield-check" title="${TR('État confirmé par le distributeur le')} ${fd(String(tr.etat_confirme_at).slice(0,10))}" style="color:var(--success)"></i>`:tr.etat_demande_at?` <i class="ti ti-hourglass" title="${TR('Confirmation d’état demandée le')} ${fd(String(tr.etat_demande_at).slice(0,10))} — ${TR('en attente')}" style="color:var(--warning)"></i>`:''}</td>
+      <td><span class="badge ${scT[tr.statut]||''}">${stTr[tr.statut]||esc(tr.statut)}</span>${tr.pret_id?` <span title="${TR('Retour du prêt')}${tr.pret_statut&&PRET_STATUTS_UI[tr.pret_statut]?' — '+PRET_STATUTS_UI[tr.pret_statut].l:''} — ${TR('cliquer pour ouvrir le prêt')}" onclick="event.stopPropagation();modalPret(${tr.pret_id})" style="cursor:pointer;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:600;color:#0d9488;background:#E6F6F4;border-radius:99px;padding:1px 8px;margin-left:4px"><i class="ti ti-file-certificate"></i>${TR('Prêt')}</span>`:''}${tr.nb_documents?` <i class="ti ti-paperclip" title="${tr.nb_documents} ${TR('document(s) transporteur')}" style="color:var(--text3)"></i>`:''}${tr.mail_envoye_at?` <i class="ti ti-mail-check" title="${TR('Distributeur prévenu le')} ${fd(String(tr.mail_envoye_at).slice(0,10))}" style="color:var(--success)"></i>`:''}${tr.etat_confirme_at?` <i class="ti ti-shield-check" title="${TR('État confirmé par le distributeur le')} ${fd(String(tr.etat_confirme_at).slice(0,10))}" style="color:var(--success)"></i>`:tr.etat_demande_at?` <i class="ti ti-hourglass" title="${TR('Confirmation d’état demandée le')} ${fd(String(tr.etat_demande_at).slice(0,10))} — ${TR('en attente')}" style="color:var(--warning)"></i>`:''}</td>
       <td><button class="btn sm danger" onclick="event.stopPropagation();if(confirm(t('transferts_confirm_suppr')))API.deleteTransfert(${tr.id}).then(()=>{render();toast(t('msg_supprime'),'ti-trash')})"><i class="ti ti-trash"></i></button></td>
     </tr>`).join('')}</tbody>
   </table></div>`;
@@ -6045,8 +6054,8 @@ function buildParcPlanning(units){
 }
 window.buildParcPlanning = buildParcPlanning;
 
-async function modalTransfert(id, ouvrirPdf){
-  const d = id ? await API.transfert(id) : {};
+async function modalTransfert(id, ouvrirPdf, pre){
+  const d = id ? await API.transfert(id) : Object.assign({}, pre||{});
   TMP_CLIENTS = await API.clients();
   window._TR_DOCS = [];
   let docs = []; if(id){ try{ docs = await API.transfertDocuments(id); }catch(_){} }
@@ -6064,6 +6073,8 @@ async function modalTransfert(id, ouvrirPdf){
         <div id="tr-docs-liste" style="font-size:12.5px;margin-top:4px">${docs.map(x=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:0.5px solid var(--border);border-radius:99px;padding:2px 9px;margin:2px 4px 2px 0"><i class="ti ti-file-type-pdf" style="color:#d33"></i><a href="/api/transferts/${id}/documents/${x.id}" target="_blank" rel="noopener" style="color:inherit">${esc(x.nom)}</a><i class="ti ti-x" style="cursor:pointer;color:var(--text3)" title="${TR('Retirer')}" onclick="trSupprDoc(${id},${x.id},this)"></i></span>`).join('')}</div>
       </div>
       ${id?`<div id="etat-zone-transferts" style="margin-bottom:12px"></div>`:''}
+      <input type="hidden" id="tr-pret-id" value="${d.pret_id?d.pret_id:(id?'0':'')}" ${(!id&&pre&&pre.pret_id)?'data-choisi="1"':''}>
+      <div id="tr-pret-zone" style="margin-bottom:12px"></div>
       <div class="form-group">
         <label class="form-label">${t('transferts_fauteuil')}</label>
         <div style="position:relative">
@@ -6158,6 +6169,7 @@ async function modalTransfert(id, ouvrirPdf){
   // ouverture directe du sélecteur de fichiers
   if(ouvrirPdf) setTimeout(()=>{ const i=document.getElementById('tr-dsv-input'); if(i) i.click(); },150);
   if(id) etatZone('transferts', id);
+  trPretMaj();
   // mail déjà envoyé
   if(d.mail_envoye_at){ const r=document.getElementById('tr-dsv-res'); if(r) r.innerHTML=`<span style="color:var(--success)"><i class="ti ti-mail-check"></i> ${TR('Distributeur prévenu le')} ${fd(String(d.mail_envoye_at).slice(0,10))}${d.mail_envoye_a?' ('+esc(d.mail_envoye_a)+')':''}</span>`; }
 }
@@ -6227,6 +6239,8 @@ function selectFauteuilTransfert(id,modele,serie,clientId,clientNom){
     departId.value=clientId;
     if(departInp)departInp.value=clientNom;
   }
+  const hp=document.getElementById('tr-pret-id'); if(hp && hp.value!=='0'){ delete hp.dataset.choisi; }   // autre fauteuil → nouvelle détection du prêt
+  trPretMaj(true);
 }
 
 function searchClientsTransfert(q,which){
@@ -6246,7 +6260,67 @@ function selectClientTransfert(id,nom,which){
   document.getElementById(`tr-${which}-id`).value=id;
   document.getElementById(`tr-${which}-search`).value=nom;
   document.getElementById(`tr-${which}-drop`).style.display='none';
+  if(which==='depart') trPretMaj(true);
 }
+
+// ── Prêt ramené par ce transfert (retour d'un fauteuil prêté) ──
+// tr-pret-id : '' = détection automatique, '0' = aucun prêt, n = prêt lié.
+let _trPretSeq = 0;
+async function trPretMaj(recherche){
+  const z=document.getElementById('tr-pret-zone'), h=document.getElementById('tr-pret-id'); if(!z||!h) return;
+  const seq=++_trPretSeq;
+  if(recherche && h.value!=='0' && !h.dataset.choisi) h.value='';
+  let v=h.value;
+  const carte=(p, lie)=>`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:${lie?'#EEF7F1':'#F5F8FC'};border:0.5px solid ${lie?'#A7D7B8':'#BFD3EA'};border-radius:10px;padding:8px 12px;font-size:13px">
+      <i class="ti ti-file-certificate" style="font-size:18px;color:${lie?'var(--success)':'var(--accent)'}"></i>
+      <div style="flex:1;min-width:180px"><b>${lie?TR('Retour du prêt'):TR('Prêt en cours détecté')}</b> — ${esc(p.client_nom||p.client_nom_actuel||p.distributeur_nom||'')}
+        <span style="color:var(--text3)">${p.date_retour_prevue?' · '+TR('retour prévu')+' '+fd(String(p.date_retour_prevue).slice(0,10)):''}${p.statut&&PRET_STATUTS_UI[p.statut]?' · '+PRET_STATUTS_UI[p.statut].l:''}</span>
+        <div style="font-size:12px;color:var(--text3)">${lie?TR('À l’arrivée du fauteuil, le prêt passe « Clôturé » ; la confirmation d’état est partagée.'):TR('Lier ce transfert au prêt pour suivre le retour des deux côtés.')}</div></div>
+      <button class="btn sm" type="button" onclick="modalPretDepuisTransfert(${p.id})"><i class="ti ti-external-link"></i>${TR('Ouvrir le prêt')}</button>
+      ${lie?`<button class="btn sm" type="button" onclick="trPretChoisir(0)" title="${TR('Ce transfert ne concerne pas ce prêt')}"><i class="ti ti-unlink"></i>${TR('Délier')}</button>`
+           :`<button class="btn sm primary" type="button" onclick="trPretChoisir(${p.id})"><i class="ti ti-link"></i>${TR('Lier')}</button>`}
+    </div>`;
+  if(v && v!=='0'){
+    let p=null; try{ p=await API.get('/prets/'+v); }catch(_){}
+    if(seq!==_trPretSeq) return;
+    z.innerHTML = p ? carte(p,true) : ''; return;
+  }
+  const fid=gv('tr-fauteuil-id'), cid=gv('tr-depart-id');
+  if(!fid){ z.innerHTML=''; return; }
+  let r=null; try{ r=await API.get('/transferts-retour/candidat?fauteuil_id='+encodeURIComponent(fid)+'&client_id='+encodeURIComponent(cid||'')); }catch(_){}
+  if(seq!==_trPretSeq) return;
+  const p=r&&r.pret;
+  if(!p){ z.innerHTML=''; return; }
+  if(v===''){ h.value=String(p.id); z.innerHTML=carte(p,true); return; }   // nouveau transfert : lien automatique
+  z.innerHTML=carte(p,false);
+}
+window.trPretMaj = trPretMaj;
+function trPretChoisir(pretId){
+  const h=document.getElementById('tr-pret-id'); if(!h) return;
+  h.value=String(pretId||0); h.dataset.choisi='1'; trPretMaj();
+}
+window.trPretChoisir = trPretChoisir;
+function modalPretDepuisTransfert(pretId){ closeModal(); setTimeout(()=>modalPret(pretId),150); }
+window.modalPretDepuisTransfert = modalPretDepuisTransfert;
+// Depuis un prêt : ouvre le transfert de retour existant, sinon un nouveau transfert pré-rempli
+async function pretOrganiserRetour(pretId){
+  let r; try{ r=await API.get('/prets/'+pretId+'/retour-prefill'); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  try{ closeModal(); }catch(_){}
+  if(r.transfert_id){ setTimeout(()=>modalTransfert(r.transfert_id),150); return; }
+  const pre={ pret_id:r.pret_id, statut:'En préparation',
+    client_depart_id:r.client_depart_id, client_depart_nom:r.client_depart_nom,
+    client_arrivee_id:r.client_arrivee_id, client_arrivee_nom:r.client_arrivee_nom };
+  if(r.fauteuil){ pre.fauteuil_id=r.fauteuil.id; pre.modele=r.fauteuil.modele||''; pre.serie=r.fauteuil.serie||''; }
+  setTimeout(async ()=>{
+    await modalTransfert(null,false,pre);
+    if(!r.fauteuil){
+      const inp=document.getElementById('tr-fauteuil-search');
+      if(inp && r.serie){ inp.value=r.serie; searchFauteuilTransfert(r.serie); }
+      toast(r.serie?TR('Fauteuil à confirmer dans la liste (n° de série du prêt)'):TR('Aucun n° de série sur le prêt : choisissez le fauteuil'),'ti-alert-triangle','var(--warning)');
+    }
+  },150);
+}
+window.pretOrganiserRetour = pretOrganiserRetour;
 
 // ── Import des PDF DSV (bon de transport + étiquette) ──────────────
 async function _chargerPdfJs(){
@@ -6388,12 +6462,13 @@ async function saveTransfert(id, prevenir){
     statut:gv('tr-statut'), notes:gv('tr-notes'),
     reference_transport:gv('tr-reference')||null, creneau_enlevement:gv('tr-creneau')||null, date_livraison_estimee:gv('tr-liv-est')||null
   };
+  const pv=gv('tr-pret-id'); if(pv!=='' && pv!=null) data.pret_id=parseInt(pv)||0;   // '' = détection automatique côté serveur
   try{
     const r = id?await API.updateTransfert(id,data):await API.createTransfert(data);
     const tid = id || (r && r.id);
     if(tid && (window._TR_DOCS||[]).length){ await API.transfertAjouterDocuments(tid, window._TR_DOCS); window._TR_DOCS=[]; }
     toast(id?t('msg_inter_maj'):t('msg_inter_cree'),'ti-arrows-exchange');
-    closeModal(); if(STATE.view==='transferts') render();
+    closeModal(); if(STATE.view==='transferts'||STATE.view==='prets') render();
     if(prevenir && tid) setTimeout(()=>modalMailTransfert(tid),200);
   }catch(e){alert(e.message);}
 }
@@ -8813,7 +8888,7 @@ function popupCarte(p) {
       (ligneAdr ? ligne('ti-map-pin', '<span style="color:#55554f">' + _esc(ligneAdr) + '</span>') : '') +
       (telTxt ? ligne('ti-phone', lien('tel:' + telTxt.replace(/[^0-9+]/g,''), _esc(fmtTel(telTxt)))) : '') +
       (mobTxt ? ligne('ti-device-mobile', lien('tel:' + mobTxt.replace(/[^0-9+]/g,''), _esc(fmtTel(mobTxt)))) : '') +
-      (emailTxt ? ligne('ti-mail', lien('mailto:' + _esc(emailTxt), _esc(emailTxt))) : '') +
+      (emailTxt ? ligne('ti-mail', mailsListe(emailTxt).length ? mailsListe(emailTxt).map(function(m){ return lien('mailto:' + _esc(m), _esc(m)); }).join('<br>') : _esc(emailTxt)) : '') +
     '</div>' +
     // Chiffres
     '<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:9px 0 8px">' +
@@ -9784,6 +9859,15 @@ async function renderPrets(ttl,c,a){
   let rows=[]; try{ rows = await API.prets(); }catch(e){ c.innerHTML=`<div class="empty"><i class="ti ti-alert-circle"></i>Erreur : ${esc(e.message)}</div>`; return; }
   if(!rows.length){ c.innerHTML=`<div class="empty"><i class="ti ti-file-certificate"></i>${TR('Aucun bon de prêt pour le moment.')}<br><span style="font-size:13px;color:var(--text3)">${TR('Créez-en un depuis une fiche distributeur ou avec « Nouveau bon de prêt ».')}</span></div>`; return; }
   const fdate = d => d ? fd((''+d).slice(0,10)) : '—';
+  // Retour du fauteuil (transfert lié) : filtre « Retours en cours » / « Retournés »
+  const enRetour = p => p.retour_transfert_id && p.retour_statut!=='Arrivé';
+  const retourne = p => p.retour_transfert_id && p.retour_statut==='Arrivé';
+  const nbRetour = rows.filter(enRetour).length, nbRetourne = rows.filter(retourne).length;
+  const filtre = window._PRETS_FILTRE || 'tous';
+  const tousRows = rows;
+  if(filtre==='retour') rows = rows.filter(enRetour); else if(filtre==='retourne') rows = rows.filter(retourne);
+  const puce = (k, ic, lib, n) => `<button class="btn sm${filtre===k?' primary':''}" onclick="window._PRETS_FILTRE='${k}';render()"><i class="ti ${ic}"></i>${lib}${n!=null?` <span style="opacity:.75">(${n})</span>`:''}</button>`;
+  const filtres = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${puce('tous','ti-list',TR('Tous'),tousRows.length)}${puce('retour','ti-truck-return',TR('Retours en cours'),nbRetour)}${puce('retourne','ti-home-check',TR('Retournés'),nbRetourne)}</div>`;
   const lignes = rows.map(p=>{
     const arts = pretArticlesOf(p);
     const nom = esc(p.client_nom_actuel || p.distributeur_nom || '—');
@@ -9803,11 +9887,12 @@ async function renderPrets(ttl,c,a){
       <td class="p-serie mono" ${L('N° de série')}>${serie}</td>
       <td class="p-form" ${L('Formule')}>${esc(PRET_FORMULES[p.formule]||p.formule||'—')}</td>
       <td class="p-rem" ${L('Remise')}>${fdate(p.date_remise)}</td>
-      <td class="p-ret" ${L('Retour prévu')}>${fdate(p.date_retour_prevue)}${p.etat_confirme_at?` <i class="ti ti-shield-check" title="${TR('État confirmé par le distributeur le')} ${fd(String(p.etat_confirme_at).slice(0,10))}" style="color:var(--success)"></i>`:p.etat_demande_at?` <i class="ti ti-hourglass" title="${TR('Confirmation d’état demandée le')} ${fd(String(p.etat_demande_at).slice(0,10))} — ${TR('en attente')}" style="color:var(--warning)"></i>`:''}</td>
+      <td class="p-ret" ${L('Retour prévu')}>${pretRetourBadge(p)}${fdate(p.date_retour_prevue)}${p.etat_confirme_at?` <i class="ti ti-shield-check" title="${TR('État confirmé par le distributeur le')} ${fd(String(p.etat_confirme_at).slice(0,10))}" style="color:var(--success)"></i>`:p.etat_demande_at?` <i class="ti ti-hourglass" title="${TR('Confirmation d’état demandée le')} ${fd(String(p.etat_demande_at).slice(0,10))} — ${TR('en attente')}" style="color:var(--warning)"></i>`:''}</td>
       <td class="p-stat" ${L('Statut')}><div class="p-statw"><span style="white-space:nowrap">${pretStatutIcons(p)}${sign}</span>${relance}</div></td>
       <td class="p-act"><div class="p-btns">
         <button class="btn sm" title="Aperçu" onclick="apercuPret(${p.id})"><i class="ti ti-eye"></i></button>
         <button class="btn sm" title="PDF" onclick="exportPretPDF(${p.id})"><i class="ti ti-file-type-pdf"></i></button>
+        ${(!p.retour_transfert_id && ['signe','en_cours','retard','prolonge','envoye'].includes(p.statut))?`<button class="btn sm" title="${TR('Organiser le retour du fauteuil (transfert / DSV)')}" onclick="pretOrganiserRetour(${p.id})" style="color:#0d9488"><i class="ti ti-truck-return"></i></button>`:''}
         ${p.nb_docs?`<button class="btn sm" title="${TR('Document(s) signé(s) reçu(s)')}" onclick="modalDocsSignes('pret',${p.id},'${esc(String(p.distributeur_nom||'')).replace(/'/g,'&#39;')}')" style="color:#16a34a"><i class="ti ti-paperclip"></i>${p.nb_docs>1?p.nb_docs:''}</button>`:''}
         <button class="btn sm" title="Lien de signature (test, sans e-mail)" onclick="montrerLienSignature(location.origin+'/pret/'+'${p.token_signature||''}')"><i class="ti ti-link"></i></button>
         <button class="btn sm" title="Envoyer le lien de signature" onclick="envoyerPretLien(${p.id})"><i class="ti ti-mail"></i></button>
@@ -9845,7 +9930,9 @@ async function renderPrets(ttl,c,a){
         #prets-tbl.p-2l tbody tr{grid-template-areas:"dist dist dist dist dist dist dist bdc bdc bdc bdc bdc" "mat mat mat mat mat mat mat serie serie serie serie serie" "form form form form rem rem rem rem ret ret ret ret" "stat stat stat stat stat stat stat act act act act act"}
       }
     </style>
-    <div class="card" style="padding:0;overflow:auto">
+    ${filtres}
+    ${rows.length?'':`<div class="empty" style="padding:24px"><i class="ti ti-truck-return"></i>${filtre==='retour'?TR('Aucun retour en cours.'):TR('Aucun prêt retourné.')}</div>`}
+    <div class="card" style="padding:0;overflow:auto${rows.length?'':';display:none'}">
     <table class="table" id="prets-tbl"><thead><tr>
       <th>${TR('Distributeur')}</th><th>${TR('N° BDC')}</th><th>${TR('Matériel')}</th><th>${TR('N° de série')}</th><th>${TR('Formule')}</th>
       <th>${TR('Remise')}</th><th>${TR('Retour prévu')}</th><th>${TR('Statut')}</th><th></th>
@@ -9853,6 +9940,24 @@ async function renderPrets(ttl,c,a){
   pretsAdapterLargeur();
 }
 window.renderPrets = renderPrets;
+// Badge « Retour en cours » / « Retourné » (transfert lié au prêt) — clic : ouvre le transfert
+function pretRetourBadge(p){
+  if(!p.retour_transfert_id) return '';
+  const fdt = d => d ? fd(String(d).slice(0,10)) : '';
+  const arrive = p.retour_statut==='Arrivé';
+  const info = arrive
+    ? [TR('Retourné')+(p.retour_date_arrivee?' '+TR('le')+' '+fdt(p.retour_date_arrivee):''), p.retour_arrivee_nom||'']
+    : [TR('Retour en cours')+' — '+(p.retour_statut||''),
+       p.retour_date_depart?TR('Enlèvement')+' '+fdt(p.retour_date_depart)+(p.retour_creneau?' ('+p.retour_creneau+')':''):TR('Date d’enlèvement à fixer'),
+       p.retour_livraison_estimee?TR('Livraison estimée')+' '+p.retour_livraison_estimee:'',
+       p.retour_reference?TR('Réservation')+' '+(p.retour_transporteur||'')+' '+p.retour_reference:'',
+       p.retour_num_suivi?TR('Suivi')+' '+p.retour_num_suivi:''];
+  const titre = info.filter(Boolean).join('\n')+'\n'+TR('Cliquer pour ouvrir le transfert');
+  const lib = arrive ? TR('Retourné')+(p.retour_date_arrivee?' '+fdt(p.retour_date_arrivee).slice(0,5):'')
+                     : TR('Retour en cours')+(p.retour_date_depart?' · '+fdt(p.retour_date_depart).slice(0,5):'');
+  return `<span title="${esc(titre)}" onclick="event.stopPropagation();modalTransfert(${p.retour_transfert_id})" style="cursor:pointer;display:flex;width:max-content;align-items:center;gap:4px;font-size:11.5px;font-weight:600;border-radius:99px;padding:2px 9px;margin-bottom:3px;${arrive?'color:#15803d;background:#E7F6EC':'color:#0d9488;background:#E6F6F4'}"><i class="ti ${arrive?'ti-home-check':'ti-truck-return'}"></i>${lib}</span>`;
+}
+window.pretRetourBadge = pretRetourBadge;
 // 2 lignes par prêt si l'écran fait moins de 1280 px de large, ou si le tableau dépasse du cadre
 function pretsAdapterLargeur(){
   const t = document.getElementById('prets-tbl'); if(!t) return;
@@ -9958,6 +10063,7 @@ async function modalPret(id, prefillClientId){
         </div>
         ${p.date_livraison_effective?`<div style="font-size:12px;color:#15803d;margin-top:6px"><i class="ti ti-check"></i> ${TR('Prêt démarré le')} ${fd(String(p.date_livraison_effective).slice(0,10))} — ${TR('retour prévu le')} ${fd(String(p.date_retour_prevue||'').slice(0,10))}</div>`:''}
       </div>`:''}
+      ${id?`<div id="pret-retour-zone" style="margin:0 0 12px"></div>`:''}
       ${id?`<div id="etat-zone-prets" style="margin:0 0 12px"></div>`:''}
       <div class="form-group"><label class="form-label">${TR('Observations sur l\'état initial')}</label><textarea class="form-input" id="pret-obs" rows="2">${esc(p.observations||'')}</textarea></div>
       <div class="form-group"><label class="form-label">${TR("Conditions particulières de l'essai")} <span style="font-weight:400;color:var(--text3)">(${TR('reprises de la description Pennylane de la référence ESSAI-… — une condition par ligne')})</span></label>
@@ -9975,8 +10081,30 @@ async function modalPret(id, prefillClientId){
   pretMajRetour();
   if(p.client_id) majContratCadreHint(p.client_id);
   if(id) etatZone('prets', id);
+  if(id) pretRetourZone(id, p.statut);
 }
 window.modalPret = modalPret;
+// Fenêtre du prêt : transfert de retour lié, ou bouton pour l'organiser
+async function pretRetourZone(id, statut){
+  const z=document.getElementById('pret-retour-zone'); if(!z) return;
+  let r=null; try{ r=(await API.prets()).find(x=>x.id===id); }catch(_){}
+  if(!document.getElementById('pret-retour-zone')) return;
+  if(r && r.retour_transfert_id){
+    const fdt=d=>d?fd(String(d).slice(0,10)):'';
+    const arrive=r.retour_statut==='Arrivé';
+    z.innerHTML=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:${arrive?'#EEF7F1':'#E6F6F4'};border:0.5px solid ${arrive?'#A7D7B8':'#9ED9D1'};border-radius:10px;padding:8px 12px;font-size:13px">
+      <i class="ti ${arrive?'ti-home-check':'ti-truck-return'}" style="font-size:19px;color:${arrive?'var(--success)':'#0d9488'}"></i>
+      <div style="flex:1;min-width:180px"><b>${arrive?TR('Fauteuil retourné'):TR('Retour en cours')}</b> — ${esc(r.retour_statut||'')}
+        <div style="font-size:12px;color:var(--text3)">${[r.retour_date_depart?TR('Enlèvement')+' '+fdt(r.retour_date_depart)+(r.retour_creneau?' ('+esc(r.retour_creneau)+')':''):'', arrive&&r.retour_date_arrivee?TR('Arrivé le')+' '+fdt(r.retour_date_arrivee):'', r.retour_reference?esc((r.retour_transporteur||'')+' '+r.retour_reference):'', r.retour_num_suivi?TR('Suivi')+' '+esc(r.retour_num_suivi):''].filter(Boolean).join(' · ')||TR('Transfert créé, enlèvement à planifier')}</div></div>
+      <button class="btn sm" type="button" onclick="closeModal();setTimeout(()=>modalTransfert(${r.retour_transfert_id}),150)"><i class="ti ti-arrows-exchange"></i>${TR('Ouvrir le transfert')}</button></div>`;
+  } else if(!['cloture','rachete','brouillon'].includes(statut)){
+    z.innerHTML=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px dashed #9ED9D1;border-radius:10px;padding:8px 12px;font-size:13px">
+      <i class="ti ti-truck-return" style="font-size:19px;color:#0d9488"></i>
+      <div style="flex:1;min-width:180px"><b>${TR('Retour du fauteuil')}</b><div style="font-size:12px;color:var(--text3)">${TR('Crée le transfert (fauteuil, distributeur, arrivée SAV Lagord pré-remplis) : déposez-y les PDF DSV. Le prêt affichera « Retour en cours », puis passera « Clôturé » à l’arrivée.')}</div></div>
+      <button class="btn sm" type="button" style="color:#0d9488;border-color:#9ED9D1" onclick="pretOrganiserRetour(${id})"><i class="ti ti-truck-return"></i>${TR('Organiser le retour')}</button></div>`;
+  } else z.innerHTML='';
+}
+window.pretRetourZone = pretRetourZone;
 
 // ── Retour d'un fauteuil : confirmation d'état par le distributeur (transferts, prêts) ──
 // Même fonctionnement que la confirmation des commandes : on demande par mail, puis on glisse sa réponse (Outlook).
@@ -9995,7 +10123,7 @@ async function etatZone(prefix, id){
     : `<span style="font-size:12px;color:var(--text3)">${TR('Pas encore demandée')}</span>`;
   z.innerHTML=`<div style="border:0.5px solid var(--border-s);border-radius:10px;padding:10px 12px;background:var(--surface)">
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-      <span style="font-size:13px;font-weight:700"><i class="ti ti-package" style="color:var(--accent)"></i> ${TR('Retour : confirmation d’état du distributeur')}</span>
+      <span style="font-size:13px;font-weight:700"><i class="ti ti-package" style="color:var(--accent)"></i> ${TR('Retour : confirmation d’état du distributeur')}</span>${r&&r.lie?`<span style="font-size:11.5px;color:var(--text3)" title="${TR('Les réponses et la demande sont communes au prêt et à son transfert de retour')}"><i class="ti ti-link"></i> ${r.lie.prefix==='prets'?TR('partagée avec le prêt'):TR('partagée avec le transfert de retour')}</span>`:''}
       ${etat}<span style="flex:1"></span>
       ${r.etat_confirme_at?'':`<button class="btn sm" type="button" onclick="etatDemande('${prefix}',${id})" title="${TR('Bon état général, carton d’origine avec mousses de protection, accessoires')}"><i class="ti ti-mail-forward"></i> ${r.etat_demande_at?TR('Relancer'):TR('Demander la confirmation')}</button>`}
     </div>
@@ -11103,7 +11231,7 @@ function demandesTableHTML(rows, withDistrib){
     ${withDistrib?`<td style="padding:8px 10px">${esc(d.client_nom_actuel||d.distributeur_nom||'—')}</td>`:''}
     <td style="padding:8px 10px">${esc(d.nom||'')}${d.essai_interne?`<div style="margin-top:3px"><span style="display:inline-flex;align-items:center;gap:3px;background:#FFF4CC;color:#5A3E00;border:1px dashed #C98A00;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700"><i class="ti ti-flask"></i> ${TR('Essai interne')}</span></div>`:''}${d.role_lien==='secondaire'?`<div title="${TR('Même patient, transmis aussi au distributeur le plus proche')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#EEF4FB;color:#1F3A5F;border:0.5px solid #BFD3EA;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-link"></i> ${TR('Partagée avec')} ${esc(d.lien_nom||'')}${d.lien_autres_noms?', '+esc(d.lien_autres_noms):''}${d.lien_statut&&DI_STATUTS[d.lien_statut]?' · '+DI_STATUTS[d.lien_statut].l:''}</div>`:''}${d.client2_id?`<div title="${TR('2e distributeur proposé au patient')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#FAEEDA;color:#633806;border:0.5px solid #FAC775;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.client2_privileges?badgeOptionCarte('privileges',13):''}${d.client2_avantages?badgeOptionCarte('avantages',13):''}+ ${esc(d.client2_nom_actuel||d.distributeur2_nom||'')}${d.lien2_statut&&DI_STATUTS[d.lien2_statut]?' · '+DI_STATUTS[d.lien2_statut].l:''}</div>`:''}${(d.client3_id||d.distributeur3_nom)&&d.role_lien!=='secondaire'?`<div title="${TR('2e distributeur proposé au patient')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#EEF4FB;color:#1F3A5F;border:0.5px solid #BFD3EA;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-building-store"></i> + ${esc(d.client3_nom_actuel||d.distributeur3_nom||'')}${d.lien3_statut&&DI_STATUTS[d.lien3_statut]?' · '+DI_STATUTS[d.lien3_statut].l:''}</div>`:''}</td>
     <td style="padding:8px 10px;white-space:nowrap">${d.telephone?`<a href="tel:${esc(telHref(d.telephone))}" style="color:inherit;text-decoration:none">${esc(fmtTel(d.telephone))}</a>`:'—'}</td>
-    <td style="padding:8px 10px;word-break:break-word">${d.email?`<a href="mailto:${esc(d.email)}" style="color:var(--accent);text-decoration:none;font-size:13px">${esc(d.email)}</a>`:'—'}</td>
+    <td style="padding:8px 10px;word-break:break-word">${d.email?mailLiens(d.email,'color:var(--accent);text-decoration:none;font-size:13px'):'—'}</td>
     <td style="padding:8px 10px;white-space:nowrap">${esc(d.ville||'')}${d.cp?`<span style="color:var(--text3)"> ${esc(d.cp)}</span>`:''}${(!d.ville&&!d.cp)?'—':''}</td>
     <td style="padding:8px 10px;font-size:13px">${esc(d.demande_client||'')}</td>
     <td style="padding:8px 10px;font-size:13px;color:var(--text2)">${esc(d.annotation||'')}</td>
@@ -11265,7 +11393,7 @@ async function chargerDemandesParDistrib(){
       <td style="padding:7px 10px;white-space:nowrap">${_dfd(d.date_transmission)}</td>
       <td style="padding:7px 10px;word-break:break-word">${esc(d.nom||'')}${diLienMini(d)}</td>
       <td style="padding:7px 10px;white-space:nowrap">${d.telephone?`<a href="tel:${esc(telHref(d.telephone))}" style="color:inherit;text-decoration:none">${esc(fmtTel(d.telephone))}</a>`:'—'}</td>
-      <td style="padding:7px 10px;word-break:break-word">${d.email?`<a href="mailto:${esc(d.email)}" style="color:var(--accent);text-decoration:none;font-size:13px">${esc(d.email)}</a>`:'—'}</td>
+      <td style="padding:7px 10px;word-break:break-word">${d.email?mailLiens(d.email,'color:var(--accent);text-decoration:none;font-size:13px'):'—'}</td>
       <td style="padding:7px 10px;word-break:break-word"${d.adresse?` title="${esc(d.adresse)}"`:''}>${esc(d.ville||'')}${d.cp?`<span style="color:var(--text3)"> ${esc(d.cp)}</span>`:''}${(!d.ville&&!d.cp)?'—':''}</td>
       <td style="padding:7px 10px;font-size:13px;word-break:break-word">${esc(d.demande_client||'')}</td>
       <td style="padding:7px 10px;font-size:13px;color:var(--text2);word-break:break-word">${esc(d.annotation||'')}</td>

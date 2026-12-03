@@ -182,6 +182,8 @@ async function initDB() {
     await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS creneau_enlevement TEXT`);
     await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS mail_envoye_at TIMESTAMPTZ`);
     await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS mail_envoye_a TEXT`);
+    await client.query(`ALTER TABLE transferts_fauteuils ADD COLUMN IF NOT EXISTS pret_id INTEGER`);   // prêt ramené par ce transfert (retour)
+    await client.query(`CREATE INDEX IF NOT EXISTS idx_transferts_pret ON transferts_fauteuils(pret_id)`);
     await client.query(`CREATE TABLE IF NOT EXISTS transferts_documents (
       id SERIAL PRIMARY KEY,
       transfert_id INTEGER REFERENCES transferts_fauteuils(id) ON DELETE CASCADE,
