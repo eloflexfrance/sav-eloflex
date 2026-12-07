@@ -9496,6 +9496,7 @@ async function _diSyncJumelle(id, par) {
   for (const t of tws) if (!utilisees.has(t.id)) await retirer(t);
   const ref = gardees.find(g => g.type === 'premium') || gardees[0] || null;
   await db.run(`UPDATE demandes_info SET lien_id=$1, role_lien=$2 WHERE id=$3`, [ref ? ref.id : null, ref ? 'principal' : null, d.id]);
+  try { await _diAssurerFb(); await db.run('UPDATE demandes_info SET contact_facebook=(SELECT contact_facebook FROM demandes_info WHERE id=$1) WHERE lien_id=$1', [d.id]); } catch (_) {}
   return ref ? ref.id : null;
 }
 // Un des distributeurs a pris le patient en charge → les autres demandes du même patient passent en
@@ -9619,6 +9620,7 @@ router.post('/demandes-info', requireAuth, async (req, res) => {
        parseInt(d.client3_id)||null, String(d.distributeur3_nom||'').trim() || null]);
     if (row && d.adresse) { await db.run('UPDATE demandes_info SET adresse=$1 WHERE id=$2', [String(d.adresse).trim() || null, row.id]); row.adresse = String(d.adresse).trim() || null; }
     if (row && (row.client2_id || row.client3_id || row.distributeur3_nom)) { const tid = await _diSyncJumelle(row.id, _diPar(req)); if (tid) { row.lien_id = tid; row.role_lien = 'principal'; } }
+    if (row && d.contact_facebook) { await _diFbEnregistrer(row.id, true); row.contact_facebook = true; }
     res.json(row);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -9637,6 +9639,7 @@ router.put('/demandes-info/:id', requireAuth, async (req, res) => {
     if (!row) return res.status(404).json({ error: 'Demande introuvable' });
     if (Object.prototype.hasOwnProperty.call(d, 'essai_interne'))
       await db.run('UPDATE demandes_info SET essai_interne=$1 WHERE id=$2', [!!d.essai_interne, req.params.id]);
+    if (Object.prototype.hasOwnProperty.call(d, 'contact_facebook')) { await _diFbEnregistrer(req.params.id, !!d.contact_facebook); row.contact_facebook = !!d.contact_facebook; }
     if (Object.prototype.hasOwnProperty.call(d, 'adresse')) {
       row.adresse = String(d.adresse || '').trim() || null;
       await db.run('UPDATE demandes_info SET adresse=$1 WHERE id=$2', [row.adresse, req.params.id]);
@@ -9857,7 +9860,7 @@ router.post('/demandes-info/relance', requireAuth, async (req, res) => {
     if (!dmd.length) return res.status(400).json({ error: 'Aucune demande en attente pour ce distributeur' });
     const lignes = dmd.map(d => `<tr>
         <td style="border:1px solid #e5e7eb;padding:6px 9px">${d.date_transmission || ''}</td>
-        <td style="border:1px solid #e5e7eb;padding:6px 9px">${(d.nom||'')}${d.ville?(' — '+d.ville):''}${d.telephone?(' — '+fmtTel(d.telephone)):''}</td>
+        <td style="border:1px solid #e5e7eb;padding:6px 9px">${d.contact_facebook ? '<i>Contact Facebook (coordonnées non transmises — RGPD)</i>' + (d.ville ? ' — ' + d.ville : '') : (d.nom||'') + (d.ville?(' — '+d.ville):'') + (d.telephone?(' — '+fmtTel(d.telephone)):'')}</td>
         <td style="border:1px solid #e5e7eb;padding:6px 9px">${d.annotation || ''}</td></tr>`).join('');
     await envoyerEmailPret({
       to: dest,
@@ -9911,7 +9914,10 @@ router.post('/demandes-info/:id/relance', requireAuth, async (req, res) => {
       subject: `${d.essai_interne ? '[ESSAI INTERNE] ' : ''}Eloflex — Suivi du contact ${d.nom || ''}`,
       html: `${d.essai_interne ? _diBandeauEssai(destReel || '(aucune adresse)', 'relance au distributeur ' + (d.client_nom || d.distributeur_nom || '')) : ''}<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#222;font-size:14px;line-height:1.5">
         <p>Bonjour</p>
-        <p>Nous vous avons transmis les coordonnées d'un contact potentiel le ${frDate(d.date_transmission)} dont voici les coordonnées :</p>
+        ${d.contact_facebook
+          ? `<p>Le ${frDate(d.date_transmission)}, nous avons transmis vos coordonnées à un contact Facebook${d.ville ? ' (secteur de ' + String(d.ville) + ')' : ''} intéressé par un fauteuil Eloflex. Pour des raisons RGPD, ses coordonnées ne vous ont pas été communiquées.</p>
+        <p>Cette personne a-t-elle pris contact avec vous ?</p>`
+          : `<p>Nous vous avons transmis les coordonnées d'un contact potentiel le ${frDate(d.date_transmission)} dont voici les coordonnées :</p>
         <div style="margin:10px 0 14px;padding-left:2px">
           ${ligne(d.nom)}
           ${ligne(fmtTel(d.telephone))}
@@ -9920,7 +9926,7 @@ router.post('/demandes-info/:id/relance', requireAuth, async (req, res) => {
           ${ligne(villeCp)}
           ${ligne(d.demande_client)}
         </div>
-        <p>L'avez-vous contacté suite à cette demande de notre part ?</p>
+        <p>L'avez-vous contacté suite à cette demande de notre part ?</p>`}
         <p>A défaut de réponse, nous vous contacterons sous peu par téléphone afin d'avoir un suivi</p>
         <p>Nous restons bien entendu à votre disposition si vous avez besoin d'éléments complémentaires.</p>
         <p>Bien cordialement</p>
@@ -9970,7 +9976,23 @@ function _diCompleter(x, p) {
 }
 
 // ── E-mails automatiques à la création d'une demande d'info : au contact + au distributeur ──
+// ── Contact Facebook : les distributeurs sont seulement prévenus, sans les coordonnées du contact (RGPD) ──
+let _diFbOk = false;
+async function _diAssurerFb() {
+  if (_diFbOk) return;
+  await db.run('ALTER TABLE demandes_info ADD COLUMN IF NOT EXISTS contact_facebook BOOLEAN DEFAULT FALSE');
+  _diFbOk = true;
+}
+// Le drapeau suit la demande principale et ses demandes reliées (2e distributeur, Privilèges)
+async function _diFbEnregistrer(id, valeur) {
+  await _diAssurerFb();
+  const r = await db.get('SELECT id, lien_id, role_lien FROM demandes_info WHERE id=$1', [id]);
+  if (!r) return;
+  const pid = r.role_lien === 'secondaire' && r.lien_id ? r.lien_id : r.id;
+  await db.run('UPDATE demandes_info SET contact_facebook=$2 WHERE id=$1 OR lien_id=$1', [pid, !!valeur]);
+}
 async function _diContexte(id, _relu) {
+  await _diAssurerFb();
   const d = await db.get(`SELECT di.*, c.id AS cid, c.nom AS c_nom, c.email AS c_email, c.tel AS c_tel, c.portable AS c_portable,
       c.adresse AS c_adresse, c.adresse2 AS c_adresse2, c.cp AS c_cp, c.ville AS c_ville, c.pays AS c_pays, c.lat AS c_lat, c.lng AS c_lng
     FROM demandes_info di LEFT JOIN clients c ON c.id = di.client_id WHERE di.id=$1`, [id]);
@@ -10071,6 +10093,16 @@ async function _diConstruireMails(d, req, veutContact) {
     const carteHtml = carteBien;
     const titre = t => `<div style="font-size:15px;font-weight:bold;color:#1F3A5F;margin:18px 0 0">${t}</div>`;
     const nbContacts = 1 + (d.d3 ? 1 : 0) + (d.d2 ? 1 : 0);
+    const fb = !!d.contact_facebook;
+    // Contact Facebook : simple information au(x) distributeur(s), SANS les coordonnées du contact (RGPD)
+    const mailFacebook = () => `<div style="${st}">
+      <p>Bonjour,</p>
+      <p>Pour information – ${nbContacts > 1 ? `vous faites partie des ${nbContacts} revendeurs dont nous avons transmis les coordonnées` : 'nous avons transmis vos coordonnées'} à un contact Facebook afin qu'il prenne contact avec vous.</p>
+      <p>Pour des raisons RGPD, nous ne pouvons pas vous transmettre ses coordonnées : ne soyez donc pas surpris d'être sollicité à propos d'un fauteuil Eloflex dans les jours à venir.</p>
+      <p>Nous restons à votre disposition si vous avez la moindre question.</p>
+      <p>Bien à vous,</p>
+      <div style="margin-top:22px">${SIGNATURE_EMAIL_HTML}</div></div>`;
+    const sujetFacebook = 'Eloflex — Pour information : un contact Facebook va vous solliciter';
     const motNb = ['', 'un', 'deux', 'trois'][nbContacts];
     const mailContact = () => {
       if (nbContacts === 1) return `<div style="${st}">
@@ -10079,7 +10111,7 @@ async function _diConstruireMails(d, req, veutContact) {
       <p>Sachez qu'il peut se déplacer jusqu'à chez vous et vous renseigner sur nos tarifs et modèles.</p>
       ${blocDistrib}
       <p>N'hésitez pas à demander au distributeur d'avoir un essai avec un de nos modèles. Nous ferons le maximum pour trouver une solution afin que cela se réalise.</p>
-      <p>Nous lui communiquons aussi vos coordonnées.</p>
+      <p>${fb ? 'Nous l’avons prévenu de votre prochaine prise de contact.' : 'Nous lui communiquons aussi vos coordonnées.'}</p>
       <p>Nous restons à votre disposition si vous avez la moindre question.</p>
       <p>Bien à vous,</p>
       <div style="margin-top:22px">${SIGNATURE_EMAIL_HTML}</div></div>`;
@@ -10095,7 +10127,7 @@ async function _diConstruireMails(d, req, veutContact) {
       <p>Vous disposez de <b>${motNb} contacts</b> pour vous accompagner : ${qui}. ${nbContacts === 2 ? 'Vous pouvez contacter l\'un, l\'autre, ou les deux.' : 'Vous pouvez contacter l\'un ou l\'autre, ou plusieurs d\'entre eux.'}</p>
       ${sections.join('\n')}
       <p>Ils peuvent se déplacer jusqu'à chez vous et vous renseigner sur nos tarifs et modèles. N'hésitez pas à leur demander un essai avec un de nos modèles : nous ferons le maximum pour trouver une solution afin que cela se réalise.</p>
-      <p>Nous leur communiquons aussi vos coordonnées.</p>
+      <p>${fb ? 'Nous les avons prévenus de votre prochaine prise de contact.' : 'Nous leur communiquons aussi vos coordonnées.'}</p>
       <p>Nous restons à votre disposition si vous avez la moindre question.</p>
       <p>Bien à vous,</p>
       <div style="margin-top:22px">${SIGNATURE_EMAIL_HTML}</div></div>`;
@@ -10139,6 +10171,13 @@ async function _diConstruireMails(d, req, veutContact) {
       <p>Bien à vous,</p>
       <div style="margin-top:22px">${SIGNATURE_EMAIL_HTML}</div></div>`;
     const sujetDistrib = `Eloflex — Nouveau contact à rappeler : ${d.nom || ''}${d.ville ? ' (' + d.ville + ')' : ''}`;
+    if (fb) return {
+      from, label2, carte: !!carteHtml, facebook: true,
+      contact: { subject: nbContacts > 1 ? `Eloflex — Vos ${motNb} contacts distributeurs` : 'Eloflex — Les coordonnées de votre distributeur le plus proche', html: mailContact() },
+      distributeur3: d.d3 ? { subject: sujetFacebook, html: mailFacebook() } : null,
+      distributeur: { subject: sujetFacebook, html: mailFacebook() },
+      distributeur2: d.d2 ? { subject: sujetFacebook, html: mailFacebook() } : null,
+    };
     return {
       from, label2, carte: !!carteHtml,
       contact: { subject: nbContacts > 1 ? `Eloflex — Vos ${motNb} contacts distributeurs` : 'Eloflex — Les coordonnées de votre distributeur le plus proche', html: mailContact() },
@@ -10158,6 +10197,10 @@ async function _diIdPrincipal(id) {
   const r = await db.get('SELECT id, lien_id, role_lien FROM demandes_info WHERE id=$1', [id]);
   return r && r.role_lien === 'secondaire' && r.lien_id ? r.lien_id : (r ? r.id : null);
 }
+router.post('/demandes-info/:id/facebook', requireAuth, async (req, res) => {
+  try { await _diFbEnregistrer(req.params.id, !!(req.body || {}).valeur); res.json({ ok: true, contact_facebook: !!(req.body || {}).valeur }); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
 router.get('/demandes-info/:id/emails-apercu', requireAuth, async (req, res) => {
   try {
     const pid = await _diIdPrincipal(req.params.id);
@@ -10167,7 +10210,7 @@ router.get('/demandes-info/:id/emails-apercu', requireAuth, async (req, res) => 
     res.json({ id: d.id, envois: hist.filter(h => h && h.statut === 'emails').map(h => ({ date: h.date, par: h.par, detail: h.detail })),
       contact_email: d.email || '', contact_nom: d.nom || '', distrib_email: d.c_email || '',
       distrib_nom: d.c_nom || d.distributeur_nom || '', distrib_lie: !!d.cid || !!d.c_email, position: d.c_lat != null && d.c_lng != null,
-      essai_interne: !!d.essai_interne, email_essai: DI_EMAIL_ESSAI,
+      essai_interne: !!d.essai_interne, email_essai: DI_EMAIL_ESSAI, contact_facebook: !!d.contact_facebook,
       distrib2: d.d2 ? { nom: d.d2.nom, email: d.d2.email || '', label: _labelPremium(d.d2) } : null,
       distrib3: d.d3 ? { nom: d.d3.nom || '', email: d.d3.email || '', lie: !!d.d3.id } : null });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -10182,7 +10225,7 @@ router.post('/demandes-info/:id/emails-preview', requireAuth, async (req, res) =
     const m = await _diConstruireMails(d, req, types.includes('contact'));
     const out = {};
     for (const t of ['contact', 'distributeur', 'distributeur2', 'distributeur3']) if (types.includes(t) && m[t]) out[t] = m[t];
-    res.json({ mails: out, essai_interne: !!d.essai_interne, email_essai: DI_EMAIL_ESSAI });
+    res.json({ mails: out, essai_interne: !!d.essai_interne, email_essai: DI_EMAIL_ESSAI, contact_facebook: !!d.contact_facebook });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 router.post('/demandes-info/:id/emails', requireAuth, async (req, res) => {

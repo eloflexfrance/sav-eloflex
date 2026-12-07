@@ -11319,7 +11319,7 @@ function demandesTableHTML(rows, withDistrib){
     <td style="padding:8px 8px;border-left:3px solid ${diCouleur(d.statut)}"><div style="display:flex;align-items:center;gap:12px">${diStatutIcons(d)}${diActionsCluster(d)}</div></td>
     <td style="padding:8px 10px;white-space:nowrap">${_dfd(d.date_transmission)}</td>
     ${withDistrib?`<td style="padding:8px 10px">${esc(d.client_nom_actuel||d.distributeur_nom||'—')}</td>`:''}
-    <td style="padding:8px 10px">${esc(d.nom||'')}${d.essai_interne?`<div style="margin-top:3px"><span style="display:inline-flex;align-items:center;gap:3px;background:#FFF4CC;color:#5A3E00;border:1px dashed #C98A00;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700"><i class="ti ti-flask"></i> ${TR('Essai interne')}</span></div>`:''}${d.role_lien==='secondaire'?`<div title="${TR('Même patient, transmis aussi au distributeur le plus proche')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#EEF4FB;color:#1F3A5F;border:0.5px solid #BFD3EA;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-link"></i> ${TR('Partagée avec')} ${esc(d.lien_nom||'')}${d.lien_autres_noms?', '+esc(d.lien_autres_noms):''}${d.lien_statut&&DI_STATUTS[d.lien_statut]?' · '+DI_STATUTS[d.lien_statut].l:''}</div>`:''}${d.client2_id?`<div title="${TR('2e distributeur proposé au patient')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#FAEEDA;color:#633806;border:0.5px solid #FAC775;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.client2_privileges?badgeOptionCarte('privileges',13):''}${d.client2_avantages?badgeOptionCarte('avantages',13):''}+ ${esc(d.client2_nom_actuel||d.distributeur2_nom||'')}${d.lien2_statut&&DI_STATUTS[d.lien2_statut]?' · '+DI_STATUTS[d.lien2_statut].l:''}</div>`:''}${(d.client3_id||d.distributeur3_nom)&&d.role_lien!=='secondaire'?`<div title="${TR('2e distributeur proposé au patient')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#EEF4FB;color:#1F3A5F;border:0.5px solid #BFD3EA;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-building-store"></i> + ${esc(d.client3_nom_actuel||d.distributeur3_nom||'')}${d.lien3_statut&&DI_STATUTS[d.lien3_statut]?' · '+DI_STATUTS[d.lien3_statut].l:''}</div>`:''}</td>
+    <td style="padding:8px 10px">${esc(d.nom||'')}${d.contact_facebook?diBadgeFb():''}${d.essai_interne?`<div style="margin-top:3px"><span style="display:inline-flex;align-items:center;gap:3px;background:#FFF4CC;color:#5A3E00;border:1px dashed #C98A00;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700"><i class="ti ti-flask"></i> ${TR('Essai interne')}</span></div>`:''}${d.role_lien==='secondaire'?`<div title="${TR('Même patient, transmis aussi au distributeur le plus proche')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#EEF4FB;color:#1F3A5F;border:0.5px solid #BFD3EA;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-link"></i> ${TR('Partagée avec')} ${esc(d.lien_nom||'')}${d.lien_autres_noms?', '+esc(d.lien_autres_noms):''}${d.lien_statut&&DI_STATUTS[d.lien_statut]?' · '+DI_STATUTS[d.lien_statut].l:''}</div>`:''}${d.client2_id?`<div title="${TR('2e distributeur proposé au patient')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#FAEEDA;color:#633806;border:0.5px solid #FAC775;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${d.client2_privileges?badgeOptionCarte('privileges',13):''}${d.client2_avantages?badgeOptionCarte('avantages',13):''}+ ${esc(d.client2_nom_actuel||d.distributeur2_nom||'')}${d.lien2_statut&&DI_STATUTS[d.lien2_statut]?' · '+DI_STATUTS[d.lien2_statut].l:''}</div>`:''}${(d.client3_id||d.distributeur3_nom)&&d.role_lien!=='secondaire'?`<div title="${TR('2e distributeur proposé au patient')}" style="margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#EEF4FB;color:#1F3A5F;border:0.5px solid #BFD3EA;border-radius:99px;padding:1px 7px;font-size:11.5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><i class="ti ti-building-store"></i> + ${esc(d.client3_nom_actuel||d.distributeur3_nom||'')}${d.lien3_statut&&DI_STATUTS[d.lien3_statut]?' · '+DI_STATUTS[d.lien3_statut].l:''}</div>`:''}</td>
     <td style="padding:8px 10px;white-space:nowrap">${d.telephone?`<a href="tel:${esc(telHref(d.telephone))}" style="color:inherit;text-decoration:none">${esc(fmtTel(d.telephone))}</a>`:'—'}</td>
     <td style="padding:8px 10px;word-break:break-word">${d.email?mailLiens(d.email,'color:var(--accent);text-decoration:none;font-size:13px'):'—'}</td>
     <td style="padding:8px 10px;white-space:nowrap">${esc(d.ville||'')}${d.cp?`<span style="color:var(--text3)"> ${esc(d.cp)}</span>`:''}${(!d.ville&&!d.cp)?'—':''}</td>
@@ -11481,7 +11481,7 @@ async function chargerDemandesParDistrib(){
       return `<tr style="border-top:0.5px solid var(--border)">
       <td style="padding:7px 8px;border-left:3px solid ${diCouleur(d.statut)}"><div style="display:flex;align-items:center;gap:12px">${diStatutIcons(d)}${diActionsCluster(d)}</div></td>
       <td style="padding:7px 10px;white-space:nowrap">${_dfd(d.date_transmission)}</td>
-      <td style="padding:7px 10px;word-break:break-word">${esc(d.nom||'')}${diLienMini(d)}</td>
+      <td style="padding:7px 10px;word-break:break-word">${esc(d.nom||'')}${d.contact_facebook?diBadgeFb():''}${diLienMini(d)}</td>
       <td style="padding:7px 10px;white-space:nowrap">${d.telephone?`<a href="tel:${esc(telHref(d.telephone))}" style="color:inherit;text-decoration:none">${esc(fmtTel(d.telephone))}</a>`:'—'}</td>
       <td style="padding:7px 10px;word-break:break-word">${d.email?mailLiens(d.email,'color:var(--accent);text-decoration:none;font-size:13px'):'—'}</td>
       <td style="padding:7px 10px;word-break:break-word"${d.adresse?` title="${esc(d.adresse)}"`:''}>${esc(d.ville||'')}${d.cp?`<span style="color:var(--text3)"> ${esc(d.cp)}</span>`:''}${(!d.ville&&!d.cp)?'—':''}</td>
@@ -11640,6 +11640,9 @@ function voirDemandesDistrib(nom){ DEMANDES_FILTRE={statut:'',non_traitees:false
 window.voirDemandesDistrib = voirDemandesDistrib;
 
 // ── Ajout / modification ──
+// Pastille « Contact Facebook » (distributeurs prévenus sans les coordonnées du contact)
+function diBadgeFb(){ return `<div style="margin-top:3px"><span title="${TR('Contact Facebook : les distributeurs ont été prévenus sans ses coordonnées (RGPD)')}" style="display:inline-flex;align-items:center;gap:3px;background:#E7F0FD;color:#1B4F9C;border:1px solid #B9D0F5;border-radius:99px;padding:1px 7px;font-size:11px;font-weight:700"><i class="ti ti-brand-facebook"></i> ${TR('Contact Facebook')}</span></div>`; }
+window.diBadgeFb = diBadgeFb;
 async function modalDemande(clientId, distribNom, id){
   await ensureClientsCache();
   let d = { statut:'transmise', date_transmission:new Date().toISOString().slice(0,10) };
@@ -11659,6 +11662,10 @@ async function modalDemande(clientId, distribNom, id){
       <label style="display:flex;align-items:flex-start;gap:9px;background:#FFF8E1;border:1px dashed #C98A00;border-radius:10px;padding:9px 12px;margin-bottom:12px;cursor:pointer">
         <input type="checkbox" id="di-essai" ${d.essai_interne?'checked':''} style="margin-top:3px">
         <span><b><i class="ti ti-flask"></i> ${TR('Essai interne')}</b><br><span style="font-size:12.5px;color:var(--text2)">${TR('Aucun e-mail ne part au patient ni aux distributeurs : tous les e-mails (et relances) de cette demande sont envoyés à')} <b>info@eloflex.fr</b>, ${TR('marqués « essai interne »')}. ${TR('La demande reste visible seulement dans la liste globale : elle n’apparaît pas sur les fiches distributeurs ni dans les statistiques.')}</span></span>
+      </label>
+      <label style="display:flex;align-items:flex-start;gap:9px;background:#EEF4FD;border:1px dashed #6E9BE0;border-radius:10px;padding:9px 12px;margin-bottom:12px;cursor:pointer">
+        <input type="checkbox" id="di-facebook" ${d.contact_facebook?'checked':''} style="margin-top:3px">
+        <span><b><i class="ti ti-brand-facebook" style="color:#1877F2"></i> ${TR('Contact Facebook')}</b><br><span style="font-size:12.5px;color:var(--text2)">${TR('Le ou les distributeurs reçoivent seulement une information : leurs coordonnées ont été transmises à un contact Facebook, qui va les solliciter. Les coordonnées du contact ne leur sont pas communiquées (RGPD).')}</span></span>
       </label>
       ${d.role_lien==='secondaire'?`<div style="font-size:12.5px;background:#EEF4FB;border:0.5px solid #BFD3EA;border-radius:8px;padding:8px 11px;margin-bottom:12px"><i class="ti ti-link"></i> ${TR('Demande partagée avec')} <b>${esc(d.lien_nom||'')}</b> (${TR('distributeur le plus proche')})${d.lien_autres_noms?' '+TR('et')+' <b>'+esc(d.lien_autres_noms)+'</b>':''}. ${TR('Les coordonnées du patient sont communes à toutes ces demandes ; les e-mails se gèrent depuis la demande principale.')}</div>`:''}
       <div class="form-group"><label class="form-label">${TR('Distributeur')}</label>
@@ -11884,7 +11891,8 @@ async function saveDemande(){
     relance_mail_date: gv('di-rel-mail')||null, relance_tel_date: gv('di-rel-tel')||null,
     client2_id: gv('di-client2-id')||null, distributeur2_nom: gv('di-distrib2-nom')||null,
     client3_id: gv('di-client3-id')||null, distributeur3_nom: gv('di-distrib3')||null,
-    essai_interne: !!(document.getElementById('di-essai')||{}).checked
+    essai_interne: !!(document.getElementById('di-essai')||{}).checked,
+    contact_facebook: !!(document.getElementById('di-facebook')||{}).checked
   };
   const opt2=document.getElementById('di-opt2'), opt3=document.getElementById('di-opt3');
   if(opt2 && !opt2.checked){ data.client2_id=null; data.distributeur2_nom=null; }
@@ -11921,6 +11929,10 @@ async function modalEmailsDemande(id){
       ${env.length?`<div style="font-size:12.5px;background:var(--bg);border-radius:8px;padding:8px 12px;margin-bottom:10px;line-height:1.6">
         <b><i class="ti ti-history"></i> ${TR('Déjà envoyés')} :</b><br>${env.slice(-5).reverse().map(x=>_dfd(x.date)+(x.par?' · '+esc(x.par):'')+(x.detail?' — '+esc(x.detail):'')).join('<br>')}
         <div style="color:var(--text3);margin-top:4px">${TR('Vous pouvez renvoyer les e-mails (problème de réception, e-mail supprimé…) en corrigeant l’adresse si besoin.')}</div></div>`:''}
+      <label style="display:flex;align-items:flex-start;gap:9px;background:${a.contact_facebook?'#E7F0FD':'transparent'};border:1px dashed #6E9BE0;border-radius:10px;padding:8px 12px;margin-bottom:10px;cursor:pointer;font-size:13px">
+        <input type="checkbox" id="dim-fb" ${a.contact_facebook?'checked':''} onchange="dimBasculerFb(${a.id||id},this.checked)" style="margin-top:2px">
+        <span><b><i class="ti ti-brand-facebook" style="color:#1877F2"></i> ${TR('Contact Facebook')}</b> — ${TR('les distributeurs sont seulement informés qu’un contact Facebook va les solliciter, sans ses coordonnées (RGPD).')}</span>
+      </label>
       ${ligne('contact', '👤 '+TR('Au contact')+(a.contact_nom?' — '+esc(a.contact_nom):''), ((a.distrib2||a.distrib3)?TR('Ses contacts')+' : '+[TR('le distributeur le plus proche'), a.distrib3?TR('le 2e distributeur')+' ('+esc(a.distrib3.nom)+')':null, a.distrib2?TR('le distributeur')+' '+esc(a.distrib2.label):null].filter(Boolean).join(', ')+' — ':'')+TR('Coordonnées du distributeur le plus proche (téléphone, adresse, plan)')+(a.position?'':' — <span style="color:var(--warning)">'+TR('position inconnue : pas de plan, lien Google Maps seul')+'</span>'), a.contact_email, true)}
       ${ligne('distrib', '🏪 '+TR('Au distributeur')+(a.distrib_nom?' — '+esc(a.distrib_nom):''), a.distrib_lie?TR('Coordonnées complètes du contact et sa demande'):'<span style="color:var(--warning)">'+TR('Distributeur non relié à une fiche : saisissez son adresse e-mail')+'</span>', a.distrib_email, true)}
       ${a.distrib3?ligne('distrib3', '🏪 '+TR('Au 2e distributeur')+' — '+esc(a.distrib3.nom), a.distrib3.lie?TR('Coordonnées du contact, en précisant qu’il a aussi reçu un autre distributeur proche de chez lui'):'<span style="color:var(--warning)">'+TR('Distributeur non relié à une fiche : saisissez son adresse e-mail')+'</span>', a.distrib3.email, true):''}
@@ -11938,9 +11950,18 @@ async function modalEmailsDemande(id){
     <div class="modal-footer"><button class="btn" onclick="closeModal()">${TR('Ne rien envoyer')}</button>
       <button class="btn primary" id="dim-go" onclick="dimApercu(${a.id||id})"><i class="ti ti-eye"></i> <span id="dim-go-lbl">${TR('Aperçu avant envoi')}</span></button></div>`);
   window._DIM_ESSAI = !!a.essai_interne;
+  // Contact Facebook : sous-titres des distributeurs adaptés (aucune coordonnée transmise)
+  if(a.contact_facebook) ['distrib','distrib2','distrib3'].forEach(k=>{ const c=document.getElementById('dim-'+k); const box=c&&c.closest('div[style*="border:1px solid"]');
+    if(box && box.children[1]) box.children[1].innerHTML='<i class="ti ti-brand-facebook" style="color:#1877F2"></i> '+TR('Information seulement : ses coordonnées ont été transmises à un contact Facebook — aucune coordonnée du contact (RGPD)'); });
   dimMaj();
 }
 window.modalEmailsDemande = modalEmailsDemande;
+async function dimBasculerFb(id, val){
+  try{ await API.post('/demandes-info/'+id+'/facebook', { valeur: !!val }); modalEmailsDemande(id);
+    if(typeof rafraichirDemandes==='function') try{ rafraichirDemandes(); }catch(_){} }
+  catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+}
+window.dimBasculerFb = dimBasculerFb;
 // Nettoie la saisie (plusieurs adresses séparées par « ; », virgule ou espace) sans toucher aux adresses elles-mêmes
 function dimNormaliserMails(el){ if(!el) return; el.value=String(el.value||'').split(/[,;\s]+/).map(x=>x.trim()).filter(Boolean).join('; '); dimMaj(); }
 window.dimNormaliserMails = dimNormaliserMails;

@@ -340,6 +340,7 @@ async function initDB() {
     // Essai interne (mails envoyés à info@eloflex.fr au lieu des vrais destinataires) + demandes jumelles (2 distributeurs)
     await client.query(`ALTER TABLE demandes_info ADD COLUMN IF NOT EXISTS essai_interne BOOLEAN DEFAULT FALSE`);
     await client.query(`ALTER TABLE demandes_info ADD COLUMN IF NOT EXISTS lien_id INTEGER`);
+    await client.query(`ALTER TABLE demandes_info ADD COLUMN IF NOT EXISTS contact_facebook BOOLEAN DEFAULT FALSE`);   // contact Facebook : distributeurs prévenus sans coordonnées (RGPD)
     await client.query(`CREATE INDEX IF NOT EXISTS idx_di_lien ON demandes_info(lien_id)`);
     await client.query(`ALTER TABLE demandes_info ADD COLUMN IF NOT EXISTS role_lien TEXT`);
     // 2e distributeur « libre » (en plus du distributeur le plus proche et du Privilèges / Avantage)
