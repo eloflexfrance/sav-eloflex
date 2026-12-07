@@ -11659,10 +11659,6 @@ async function modalDemande(clientId, distribNom, id){
     <div class="modal-body">
       <input type="hidden" id="di-id" value="${id||''}">
       <input type="hidden" id="di-client-id" value="${d.client_id||''}">
-      <label style="display:flex;align-items:flex-start;gap:9px;background:#FFF8E1;border:1px dashed #C98A00;border-radius:10px;padding:9px 12px;margin-bottom:12px;cursor:pointer">
-        <input type="checkbox" id="di-essai" ${d.essai_interne?'checked':''} style="margin-top:3px">
-        <span><b><i class="ti ti-flask"></i> ${TR('Essai interne')}</b><br><span style="font-size:12.5px;color:var(--text2)">${TR('Aucun e-mail ne part au patient ni aux distributeurs : tous les e-mails (et relances) de cette demande sont envoyés à')} <b>info@eloflex.fr</b>, ${TR('marqués « essai interne »')}. ${TR('La demande reste visible seulement dans la liste globale : elle n’apparaît pas sur les fiches distributeurs ni dans les statistiques.')}</span></span>
-      </label>
       <label style="display:flex;align-items:flex-start;gap:9px;background:#EEF4FD;border:1px dashed #6E9BE0;border-radius:10px;padding:9px 12px;margin-bottom:12px;cursor:pointer">
         <input type="checkbox" id="di-facebook" ${d.contact_facebook?'checked':''} style="margin-top:3px">
         <span><b><i class="ti ti-brand-facebook" style="color:#1877F2"></i> ${TR('Contact Facebook')}</b><br><span style="font-size:12.5px;color:var(--text2)">${TR('Le ou les distributeurs reçoivent seulement une information : leurs coordonnées ont été transmises à un contact Facebook, qui va les solliciter. Les coordonnées du contact ne leur sont pas communiquées (RGPD).')}</span></span>
@@ -11709,6 +11705,8 @@ async function modalDemande(clientId, distribNom, id){
       </div>
       <div class="form-group"><label class="form-label">${TR('Demande client')}</label><textarea class="form-input" id="di-demande" rows="2" placeholder="${TR('Ce que demande / recherche le client')}">${esc(d.demande_client||'')}</textarea></div>
       <div class="form-group"><label class="form-label">${TR('Annotation de suivi')}</label><textarea class="form-input" id="di-annot" rows="2">${esc(d.annotation||'')}</textarea></div>
+      <label style="display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--text2);cursor:pointer;margin-top:2px" title="${TR('Aucun e-mail ne part au patient ni aux distributeurs : tous les e-mails (et relances) de cette demande sont envoyés à info@eloflex.fr. La demande n’apparaît pas sur les fiches distributeurs ni dans les statistiques.')}">
+        <input type="checkbox" id="di-essai" ${d.essai_interne?'checked':''}> <i class="ti ti-flask"></i> ${TR('Essai interne')}</label>
     </div>
     <div class="modal-footer">${id?`<button class="btn" style="margin-right:auto" onclick="closeModal();modalEmailsDemande(${id})" title="${TR('Envoyer les e-mails au contact et/ou au distributeur')}"><i class="ti ti-mail-forward"></i> ${TR('E-mails contact / distributeur')}</button>`:''}<button class="btn" onclick="closeModal()">${t('btn_annuler')||'Annuler'}</button><button class="btn primary" onclick="saveDemande()"><i class="ti ti-check"></i>${t('btn_enregistrer')||'Enregistrer'}</button></div>`);
   setTimeout(()=>{ const di=$('di-distrib'); if(di) diDistribChange(di.value); const d3=$('di-distrib3'); if(d3&&d3.value) diDistrib3Change(d3.value, true); diChargerPremium(); },0);
