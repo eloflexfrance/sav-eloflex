@@ -6,7 +6,7 @@ const API = {
     const text = await r.text();
     let data;
     try { data = JSON.parse(text); } catch(_) { throw new Error('Réponse invalide ('+r.status+'): '+text.slice(0,120)); }
-    if(!r.ok) throw new Error(data.error||data.message||r.statusText);
+    if(!r.ok){ if(r.status===401&&data&&/^\/espace/.test(data.redirect||'')) location.href=data.redirect; throw new Error(data.error||data.message||r.statusText); }
     return data;
   },
   async post(p,b){
@@ -14,7 +14,7 @@ const API = {
     const text = await r.text();
     let data;
     try { data = JSON.parse(text); } catch(_) { throw new Error('Réponse invalide ('+r.status+'): '+text.slice(0,120)); }
-    if(!r.ok) throw new Error(data.error||data.message||r.statusText);
+    if(!r.ok){ if(r.status===401&&data&&/^\/espace/.test(data.redirect||'')) location.href=data.redirect; throw new Error(data.error||data.message||r.statusText); }
     return data;
   },
   async put(p,b){
@@ -22,7 +22,7 @@ const API = {
     const text = await r.text();
     let data;
     try { data = JSON.parse(text); } catch(_) { throw new Error('Réponse invalide ('+r.status+'): '+text.slice(0,120)); }
-    if(!r.ok) throw new Error(data.error||data.message||r.statusText);
+    if(!r.ok){ if(r.status===401&&data&&/^\/espace/.test(data.redirect||'')) location.href=data.redirect; throw new Error(data.error||data.message||r.statusText); }
     return data;
   },
   async delete(p){
@@ -35,7 +35,7 @@ const API = {
     const r = await fetch(this.base+p,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
     const text = await r.text(); let data;
     try { data = JSON.parse(text); } catch(_) { throw new Error(r.status===429?'VosFactures : trop de requêtes, réessayez dans quelques secondes.':'Réponse invalide ('+r.status+'): '+text.slice(0,120)); }
-    if(!r.ok) throw new Error(data.error||data.message||r.statusText);
+    if(!r.ok){ if(r.status===401&&data&&/^\/espace/.test(data.redirect||'')) location.href=data.redirect; throw new Error(data.error||data.message||r.statusText); }
     return data;
   },
   async del(p){
@@ -43,7 +43,7 @@ const API = {
     const text = await r.text(); if(!text) return {};
     let data;
     try { data = JSON.parse(text); } catch(_) { throw new Error(r.status===429?'VosFactures : trop de requêtes, réessayez dans quelques secondes.':'Réponse invalide ('+r.status+'): '+text.slice(0,120)); }
-    if(!r.ok) throw new Error(data.error||data.message||r.statusText);
+    if(!r.ok){ if(r.status===401&&data&&/^\/espace/.test(data.redirect||'')) location.href=data.redirect; throw new Error(data.error||data.message||r.statusText); }
     return data;
   },
   stats:()=>API.get('/stats'),

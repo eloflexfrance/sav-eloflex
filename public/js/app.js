@@ -233,13 +233,99 @@ function appliquerNavRole(){
 }
 const estDistributeur = () => !!(CURRENT_USER && CURRENT_USER.role==='distributeur');
 window.estDistributeur = estDistributeur;
-async function inviterEspaceDistributeur(id, email){
-  const dest = prompt(TR('Envoyer le lien d’accès à l’espace distributeur (éclatés + demande de devis de pièces) à :'), email||'');
-  if(!dest) return;
-  try{ const r = await API.post(`/espace/inviter/${id}`, { email: dest.trim() }); afficherLienEspace(r, TR('Invitation envoyée par e-mail à')); }
-  catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+// Donner un accès PERMANENT à l'espace distributeur : une adresse de la fiche, une langue.
+// Le lien envoyé ne périme pas ; l'accès reste ouvert jusqu'à sa résiliation (bloc « Accès espace distributeur » de la fiche).
+async function inviterEspaceDistributeur(id){
+  let cl; try{ cl = await API.client(id); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  const mails = mailsListe(cl.email);
+  if(!mails.length){ toast(TR('Aucune adresse e-mail valide dans la fiche'),'ti-alert-circle','var(--danger)'); return; }
+  let acces=[]; try{ acces = await API.get('/espace/acces?client_id='+id); }catch(_){}
+  const actifs = new Set(acces.filter(a=>a.actif).map(a=>a.email.toLowerCase()));
+  const premier = mails.find(m=>!actifs.has(m.toLowerCase())) || mails[0];
+  showModal(`<div class="modal-header"><i class="ti ti-building-store" style="font-size:19px;color:var(--accent)"></i><h2>${TR('Accès à l’espace distributeur')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">
+      <p style="margin:0 0 10px">${TR('Le distributeur reçoit un lien personnel')} <b>${TR('permanent')}</b> ${TR('(éclatés + demande de devis de pièces). Il le garde en favori : plus de nouvelle demande à chaque connexion. L’accès reste ouvert jusqu’à ce que vous le résiliiez depuis cette fiche.')}</p>
+      <label class="form-label">${TR('Adresse e-mail')} — ${esc(cl.nom)}</label>
+      <div style="display:flex;flex-direction:column;gap:4px;margin-bottom:12px">${mails.map(m=>`<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:0.5px solid var(--border);border-radius:8px;cursor:pointer">
+        <input type="radio" name="esp-inv-mail" value="${esc(m)}" ${m===premier?'checked':''}> <span class="mono">${esc(m)}</span>
+        ${actifs.has(m.toLowerCase())?`<span class="badge g" style="margin-left:auto;font-size:11px"><i class="ti ti-key"></i> ${TR('accès déjà actif')}</span>`:''}</label>`).join('')}</div>
+      <label class="form-label">${TR('Langue du distributeur')}</label>
+      <select class="form-input" id="esp-inv-lg" style="max-width:220px">${Object.keys(_LG_ESP).map(k=>`<option value="${k}">${_LG_ESP[k]}</option>`).join('')}</select>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeModal()">${TR('Annuler')}</button>
+      <button class="btn" onclick="inviterEspaceGo(${id},true)" title="${TR('Si les e-mails n’arrivent pas chez lui : vous lui transmettez le lien vous-même')}"><i class="ti ti-link"></i>${TR('Obtenir le lien sans e-mail')}</button>
+      <button class="btn primary" onclick="inviterEspaceGo(${id},false)"><i class="ti ti-mail-forward"></i>${TR('Envoyer le lien par e-mail')}</button>
+    </div>`);
 }
 window.inviterEspaceDistributeur = inviterEspaceDistributeur;
+async function inviterEspaceGo(id, sansMail){
+  const r0 = document.querySelector('input[name="esp-inv-mail"]:checked'); if(!r0) return;
+  try{
+    const r = await API.post(`/espace/inviter/${id}`, { email: r0.value, langue: gv('esp-inv-lg')||'fr', sans_mail: !!sansMail });
+    afficherLienEspace(r, sansMail ? TR('Lien d’accès permanent de') : TR('Accès ouvert : lien permanent envoyé par e-mail à'));
+    espAccesFiche(id);
+  }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+}
+window.inviterEspaceGo = inviterEspaceGo;
+// Bloc « Accès espace distributeur » de la fiche : adresses ayant un accès, résiliation
+async function espAccesFiche(cid){
+  const z = document.getElementById('esp-acces-fiche-'+cid); if(!z) return;
+  let l=[]; try{ l = await API.get('/espace/acces?client_id='+cid); }catch(_){ return; }
+  if(!l.length){ z.innerHTML=''; return; }
+  const fdt = d => d ? new Date(d).toLocaleDateString('fr-FR') : '';
+  z.innerHTML = `<div style="border:0.5px solid var(--border);border-radius:10px;padding:8px 12px">
+    <div style="font-size:12px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px"><i class="ti ti-key"></i> ${TR('Accès espace distributeur')}</div>
+    ${l.map(a=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:0.5px solid var(--border)">
+      <div style="flex:1;min-width:200px"><span class="mono" style="font-size:13px">${esc(a.email)}</span>
+        ${a.actif?`<span class="badge g" style="font-size:11px;margin-left:4px">${TR('Actif')}</span>`:`<span class="badge" style="font-size:11px;margin-left:4px;background:#f3f4f6;color:#6b7280">${TR('Résilié')}</span>`}
+        <div style="font-size:12px;color:var(--text3)">${a.actif
+          ? [TR('ouvert le')+' '+fdt(a.created_at)+(a.cree_par?' '+TR('par')+' '+esc(a.cree_par):''), a.derniere_connexion?TR('dernière connexion')+' '+fdt(a.derniere_connexion)+' ('+(a.nb_connexions||0)+')':TR('jamais connecté'), _LG_ESP[a.langue]||''].filter(Boolean).join(' · ')
+          : TR('résilié le')+' '+fdt(a.resilie_at)+(a.resilie_par?' '+TR('par')+' '+esc(a.resilie_par):'')}</div></div>
+      ${a.actif?`<button class="btn sm" onclick="espAccesLien(${a.id},false)" title="${TR('Afficher et copier le lien permanent')}"><i class="ti ti-link"></i></button>
+        <button class="btn sm" onclick="espAccesLien(${a.id},true)" title="${TR('Renvoyer le lien par e-mail')}"><i class="ti ti-mail-forward"></i></button>
+        <button class="btn sm" style="color:var(--danger)" onclick="espAccesResilier(${a.id},${cid})"><i class="ti ti-lock"></i>${TR('Résilier')}</button>`
+      :`<button class="btn sm" onclick="espAccesReactiver(${a.id},${cid})" title="${TR('Rouvre l’accès avec un nouveau lien (l’ancien reste inutilisable)')}"><i class="ti ti-lock-open"></i>${TR('Réactiver')}</button>`}
+    </div>`).join('')}</div>`;
+}
+window.espAccesFiche = espAccesFiche;
+async function espAccesLien(id, envoyer){
+  try{ const r = await API.post(`/espace/acces/${id}/lien`, { envoyer: !!envoyer });
+    if(envoyer) toast(TR('Lien renvoyé à')+' '+r.email,'ti-mail-check','var(--success)'); else afficherLienEspace(r, TR('Lien d’accès permanent de'));
+  }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+}
+window.espAccesLien = espAccesLien;
+async function espAccesResilier(id, cid){
+  if(!confirm(TR('Résilier cet accès ? Le distributeur est déconnecté immédiatement et son lien ne fonctionne plus.'))) return;
+  try{ await API.post(`/espace/acces/${id}/resilier`, {}); toast(TR('Accès résilié'),'ti-lock','var(--success)');
+    if(cid) espAccesFiche(cid); if(document.getElementById('esp-acces-liste')) espAccesListe(); }
+  catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+}
+window.espAccesResilier = espAccesResilier;
+async function espAccesReactiver(id, cid){
+  if(!confirm(TR('Réactiver cet accès ? Un nouveau lien permanent sera envoyé par e-mail au distributeur.'))) return;
+  try{ const r = await API.post(`/espace/acces/${id}/reactiver`, { envoyer:true }); toast(TR('Accès réactivé, lien envoyé à')+' '+r.email,'ti-lock-open','var(--success)');
+    if(cid) espAccesFiche(cid); if(document.getElementById('esp-acces-liste')) espAccesListe(); }
+  catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+}
+window.espAccesReactiver = espAccesReactiver;
+// Liste de tous les accès actifs (depuis Clients / Distributeurs)
+async function espAccesListe(){
+  let l=[]; try{ l = await API.get('/espace/acces'); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  const fdt = d => d ? new Date(d).toLocaleDateString('fr-FR') : '—';
+  const html = `<div class="modal-header"><i class="ti ti-key" style="font-size:19px;color:var(--accent)"></i><h2>${TR('Accès actifs — espace distributeur')} (${l.length})</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" id="esp-acces-liste">${l.length?`<div class="table-wrap"><table class="t"><thead><tr><th>${TR('Distributeur')}</th><th>${TR('E-mail')}</th><th>${TR('Ouvert le')}</th><th>${TR('Dernière connexion')}</th><th></th></tr></thead><tbody>
+      ${l.map(a=>`<tr><td><a href="#" onclick="event.preventDefault();closeModal();setView('client',{clientId:${a.client_id}})">${esc(a.client_nom||'—')}</a></td><td class="mono" style="font-size:12.5px">${esc(a.email)}</td>
+        <td>${fdt(a.created_at)}</td><td>${a.derniere_connexion?fdt(a.derniere_connexion)+` <span style="color:var(--text3)">(${a.nb_connexions||0})</span>`:`<span style="color:var(--text3)">${TR('jamais')}</span>`}</td>
+        <td style="white-space:nowrap;text-align:right"><button class="btn sm" onclick="espAccesLien(${a.id},false)" title="${TR('Lien permanent')}"><i class="ti ti-link"></i></button>
+          <button class="btn sm" style="color:var(--danger)" onclick="espAccesResilier(${a.id})"><i class="ti ti-lock"></i>${TR('Résilier')}</button></td></tr>`).join('')}
+      </tbody></table></div>`:`<div class="empty"><i class="ti ti-key-off"></i>${TR('Aucun accès actif.')}</div>`}</div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">${TR('Fermer')}</button></div>`;
+  if(document.getElementById('esp-acces-liste')){ closeModal(); }
+  showModal(html);
+  const mo=document.querySelector('.modal'); if(mo){ mo.style.maxWidth='900px'; mo.style.width='94vw'; }
+}
+window.espAccesListe = espAccesListe;
 
 function setView(v, extra={}){
   if(!hasAccess(v)) return;
@@ -735,6 +821,7 @@ async function renderClients(ttl,c,a){
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <input id="clients-search" class="search-bar" placeholder="${t('cat_search')||'Rechercher…'}" value="${esc(window._clientsQ)}" style="max-width:260px">
       <button class="btn primary" onclick="modalNewClient()"><i class="ti ti-plus"></i>${t('clients_new')}</button>
+      <button class="btn" onclick="espAccesListe()" title="${TR('Distributeurs ayant un accès permanent à l’espace distributeur — résiliation')}"><i class="ti ti-key"></i>${TR('Accès espace distributeur')}</button>
     </div>
     ${(typeof isAdmin==='function' && isAdmin()) ? '<button class="btn" onclick="modalCompleterAdresses()"><i class="ti ti-map-pin-cog"></i>'+TR("Compléter les adresses")+'</button>' : ''}
   </div>`;
@@ -819,10 +906,11 @@ async function refuserDemandeEspace(id){
 }
 // Lien de connexion affiché avec bouton Copier (secours si l'e-mail est bloqué chez le distributeur)
 function afficherLienEspace(r, intro){
+  r = r || {};
   showModal(`<div class="modal-header"><i class="ti ti-link" style="font-size:19px;color:var(--accent)"></i><h2>${TR('Lien de connexion — espace distributeur')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body">
       <p style="margin-bottom:10px">${intro?`${esc(intro)} <b>${esc(r.email)}</b>${r.client?` (${esc(r.client)})`:''}.`:''}</p>
-      <div style="background:var(--bg);border-radius:10px;padding:12px 14px;font-size:13.5px;color:var(--text2);margin-bottom:12px"><i class="ti ti-info-circle"></i> ${TR('Si le distributeur ne reçoit pas l’e-mail (courrier indésirable, quarantaine de sa messagerie), transmettez-lui ce lien vous-même, par e-mail ou par message. Il est personnel et valable')} ${r.validite_h||48} ${TR('heures.')}</div>
+      <div style="background:var(--bg);border-radius:10px;padding:12px 14px;font-size:13.5px;color:var(--text2);margin-bottom:12px"><i class="ti ti-info-circle"></i> ${TR('Si le distributeur ne reçoit pas l’e-mail (courrier indésirable, quarantaine de sa messagerie), transmettez-lui ce lien vous-même, par e-mail ou par message.')} <b>${TR('Ce lien est permanent')}</b> : ${TR('il reconnecte le distributeur à chaque visite, jusqu’à ce que vous résiliiez l’accès depuis sa fiche.')}</div>
       <div style="display:flex;gap:8px;align-items:center">
         <input class="form-input mono" id="esp-lien" readonly value="${esc(r.lien||'')}" style="flex:1;font-size:12.5px" onclick="this.select()">
         <button class="btn primary" onclick="copierLienEspace()"><i class="ti ti-copy"></i>${TR('Copier')}</button>
@@ -941,8 +1029,9 @@ function ficheDistributeurBloc(cl){
     <div style="margin-top:10px;display:flex;gap:6px">
       <button class="btn sm" onclick="modalEditClient(${cl.id})"><i class="ti ti-edit"></i>${t('btn_modifier')}</button>
       <button class="btn sm" onclick="modalFusionnerClient(${cl.id})"><i class="ti ti-git-merge"></i>${TR('Fusionner')}</button>
-      ${cl.email?`<button class="btn sm" onclick="inviterEspaceDistributeur(${cl.id},'${esc(String(cl.email).split(/[,;\s]+/)[0]).replace(/'/g,'&#39;')}')" title="${TR('Envoyer au distributeur son lien d’accès à l’espace distributeur (éclatés + demande de devis de pièces)')}"><i class="ti ti-building-store"></i>${TR('Inviter à l’espace distributeur')}</button>`:''}
+      ${cl.email?`<button class="btn sm" onclick="inviterEspaceDistributeur(${cl.id})" title="${TR('Donner au distributeur un accès permanent à l’espace distributeur (éclatés + demande de devis de pièces)')}"><i class="ti ti-building-store"></i>${TR('Donner l’accès à l’espace distributeur')}</button>`:''}
     </div>
+    <div id="esp-acces-fiche-${cl.id}" style="margin-top:10px"></div>
   </div>`;
 }
 
@@ -963,6 +1052,7 @@ window.saveAnnotationDistrib=saveAnnotationDistrib;
 
 async function renderClient(ttl,c,a){
   const cl=await API.client(STATE.clientId);
+  setTimeout(()=>{ if(typeof espAccesFiche==='function') espAccesFiche(cl.id); }, 0);
   ttl.textContent=cl.nom;
   a.innerHTML=`
     <button class="btn sm success" onclick="exportClientPDF(${cl.id})"><i class="ti ti-file-type-pdf"></i>PDF</button>

@@ -79,8 +79,14 @@ router.use((req, res, next) => {
   if (!req.session?.user) return res.status(401).json({ error: 'Non authentifié', redirect: '/login' });
   res.locals.user = req.session.user;
   // Session « distributeur » (espace distributeurs) : uniquement les éclatés et le bon de commande
-  if (req.session.user.role === 'distributeur' && !require('./espace-distributeurs').routeAutoriseeDistributeur(req.method, req.path)) {
-    return res.status(403).json({ error: 'Accès réservé à l’équipe Eloflex' });
+  if (req.session.user.role === 'distributeur') {
+    const esp = require('./espace-distributeurs');
+    if (!esp.routeAutoriseeDistributeur(req.method, req.path)) return res.status(403).json({ error: 'Accès réservé à l’équipe Eloflex' });
+    // Accès permanent résilié → session fermée immédiatement
+    return esp.accesToujoursActif(db, req.session.user.acces_id).then(ok => {
+      if (ok) return next();
+      req.session.destroy(() => res.status(401).json({ error: 'Accès résilié', redirect: '/espace?erreur=resilie' }));
+    }).catch(() => next());
   }
   next();
 });

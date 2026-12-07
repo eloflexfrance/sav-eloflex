@@ -146,9 +146,9 @@
         premiere: 'Première demande d’accès ? Indiquez votre société : notre équipe validera votre accès et vous enverra votre lien.',
         lSociete: 'Société', lNom: 'Nom et prénom', lTel: 'Téléphone', facult: '(facultatif)',
         btn: 'Recevoir mon lien de connexion', btnEnvoi: 'Envoi en cours…', btnRenvoi: 'Renvoyer le lien',
-        okHtml: '<b>Demande bien reçue !</b><br>Si votre adresse est déjà enregistrée chez Eloflex, vous recevez votre lien de connexion dans quelques instants (pensez à vérifier les courriers indésirables ; le lien est valable 48 heures).<br>Sinon, votre demande est transmise à notre équipe, qui validera votre accès et vous enverra votre lien par e-mail.',
+        okHtml: '<b>Demande bien reçue !</b><br>Si votre adresse est déjà enregistrée chez Eloflex, vous recevez votre lien de connexion dans quelques instants (pensez à vérifier les courriers indésirables). Ce lien est permanent : enregistrez-le dans vos favoris.<br>Sinon, votre demande est transmise à notre équipe, qui validera votre accès et vous enverra votre lien par e-mail.',
         eEmail: 'Veuillez saisir une adresse e-mail valide.', eFerme: 'L’espace distributeur est momentanément fermé.',
-        eServeur: 'Envoi impossible pour le moment, réessayez plus tard.', eLien: 'Ce lien de connexion a expiré ou n’est plus valide : demandez-en un nouveau ci-dessous.',
+        eServeur: 'Envoi impossible pour le moment, réessayez plus tard.', eLien: 'Ce lien de connexion a expiré ou n’est plus valide : demandez-en un nouveau ci-dessous.', eResilie: 'Votre accès à l’espace distributeur a été désactivé. Pour le rétablir, contactez-nous à sav@eloflex.fr.',
         eAutre: 'Une erreur est survenue, réessayez.',
         p1: 'Éclatés de tous les fauteuils Eloflex avec les références des pièces', p2: 'Demande de devis de pièces détachées en PDF, transmise directement à Eloflex',
         question: 'Une question ?', tel: '09 67 66 51 29', equipe: 'Accès équipe Eloflex'
@@ -160,9 +160,9 @@
         premiere: 'First access request? Tell us your company: our team will approve your access and send you your link.',
         lSociete: 'Company', lNom: 'Full name', lTel: 'Phone', facult: '(optional)',
         btn: 'Send me my sign-in link', btnEnvoi: 'Sending…', btnRenvoi: 'Send the link again',
-        okHtml: '<b>Request received!</b><br>If your address is already registered with Eloflex, you will receive your sign-in link in a few moments (please check your spam folder; the link is valid for 48 hours).<br>Otherwise, your request is forwarded to our team, who will approve your access and e-mail you your link.',
+        okHtml: '<b>Request received!</b><br>If your address is already registered with Eloflex, you will receive your sign-in link in a few moments (please check your spam folder). This link is permanent: bookmark it.<br>Otherwise, your request is forwarded to our team, who will approve your access and e-mail you your link.',
         eEmail: 'Please enter a valid e-mail address.', eFerme: 'The dealer area is temporarily closed.',
-        eServeur: 'Unable to send right now, please try again later.', eLien: 'This sign-in link has expired or is no longer valid: request a new one below.',
+        eServeur: 'Unable to send right now, please try again later.', eLien: 'This sign-in link has expired or is no longer valid: request a new one below.', eResilie: 'Your access to the dealer area has been deactivated. To restore it, contact us at sav@eloflex.fr.',
         eAutre: 'An error occurred, please try again.',
         p1: 'Exploded views of all Eloflex wheelchairs with spare part numbers', p2: 'Spare parts quote request as a PDF, sent directly to Eloflex',
         question: 'Any questions?', tel: '+33 9 67 66 51 29', equipe: 'Eloflex staff sign-in'
@@ -174,9 +174,9 @@
         premiere: 'Första gången du begär åtkomst? Ange ditt företag: vårt team godkänner din åtkomst och skickar din länk.',
         lSociete: 'Företag', lNom: 'För- och efternamn', lTel: 'Telefon', facult: '(valfritt)',
         btn: 'Skicka min inloggningslänk', btnEnvoi: 'Skickar…', btnRenvoi: 'Skicka länken igen',
-        okHtml: '<b>Förfrågan mottagen!</b><br>Om din adress redan är registrerad hos Eloflex får du din inloggningslänk inom kort (kontrollera skräpposten; länken är giltig i 48 timmar).<br>Annars skickas din förfrågan till vårt team, som godkänner din åtkomst och mejlar dig din länk.',
+        okHtml: '<b>Förfrågan mottagen!</b><br>Om din adress redan är registrerad hos Eloflex får du din inloggningslänk inom kort (kontrollera skräpposten). Länken är permanent: spara den som bokmärke.<br>Annars skickas din förfrågan till vårt team, som godkänner din åtkomst och mejlar dig din länk.',
         eEmail: 'Ange en giltig e-postadress.', eFerme: 'Återförsäljarportalen är tillfälligt stängd.',
-        eServeur: 'Det går inte att skicka just nu, försök igen senare.', eLien: 'Den här inloggningslänken har gått ut eller är inte längre giltig: begär en ny nedan.',
+        eServeur: 'Det går inte att skicka just nu, försök igen senare.', eLien: 'Den här inloggningslänken har gått ut eller är inte längre giltig: begär en ny nedan.', eResilie: 'Din åtkomst till återförsäljarportalen har inaktiverats. Kontakta oss på sav@eloflex.fr för att återställa den.',
         eAutre: 'Ett fel uppstod, försök igen.',
         p1: 'Sprängskisser för alla Eloflex-rullstolar med reservdelarnas artikelnummer', p2: 'Offertförfrågan på reservdelar som PDF, skickas direkt till Eloflex',
         question: 'Frågor?', tel: '+33 9 67 66 51 29', equipe: 'Inloggning för Eloflex-personal'
@@ -201,7 +201,7 @@
     function erreur(k) { const e = $('err'); e.dataset.k = k; e.textContent = TXT[LG][k]; e.style.display = 'block'; }
     document.querySelectorAll('.langs button').forEach(b => b.onclick = () => appliquer(b.dataset.lg));
     appliquer(LG);
-    if (q.get('erreur')) erreur(q.get('erreur') === 'lien' ? 'eLien' : 'eAutre');
+    if (q.get('erreur')) erreur(q.get('erreur') === 'lien' ? 'eLien' : q.get('erreur') === 'resilie' ? 'eResilie' : 'eAutre');
     $('email').addEventListener('keydown', e => { if (e.key === 'Enter') demander(); });
     async function demander() {
       const T = TXT[LG];
