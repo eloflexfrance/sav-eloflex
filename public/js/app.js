@@ -8401,7 +8401,7 @@ window.basculerPrioriteSans = basculerPrioriteSans;
 function passeOptionsCarte(p){
   if (_carteOptions === 'privileges') return !!p.privileges;
   if (_carteOptions === 'avantages')  return !!p.avantages;
-  if (_carteOptions === 'les2')       return !!p.privileges && !!p.avantages;
+  if (_carteOptions === 'les2')       return !!p.privileges || !!p.avantages;   // tous les distributeurs Privilèges ET tous les Avantage (pas seulement ceux qui ont les deux)
   return true;
 }
 function legendeOptions(){
@@ -8812,7 +8812,7 @@ function majCompteursCarte(){
   if (elPrioSans) elPrioSans.textContent = pts.filter(function(p){ return p.priorite !== 'T1' && p.priorite !== 'T2' && p.priorite !== 'T3'; }).length;
   // Compteurs Privilèges / Avantage (absolu)
   var cntOpt = { tous: pts.length, privileges: 0, avantages: 0, les2: 0 };
-  pts.forEach(function(p){ if (p.privileges) cntOpt.privileges++; if (p.avantages) cntOpt.avantages++; if (p.privileges && p.avantages) cntOpt.les2++; });
+  pts.forEach(function(p){ if (p.privileges) cntOpt.privileges++; if (p.avantages) cntOpt.avantages++; if (p.privileges || p.avantages) cntOpt.les2++; });
   Object.keys(cntOpt).forEach(function(k){ var e = document.getElementById('cnt-opt-' + k); if (e) e.textContent = cntOpt[k]; });
 }
 window.majCompteursCarte = majCompteursCarte;
