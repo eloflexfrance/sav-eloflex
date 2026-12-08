@@ -8432,7 +8432,7 @@ window.choisirOptionsCarte = choisirOptionsCarte;
 
 // Pastilles fixes Privilèges (couronne rouge) / Avantage (cadeau jaune), cumulables
 function badgeOptionCarte(type, taille){
-  var t = taille || 15, priv = type === 'privileges';
+  var t = Math.round((taille || 15) * 1.2), priv = type === 'privileges';   // +20 % partout (pastilles Privilèges / Avantage)
   return '<span style="display:inline-flex;align-items:center;justify-content:center;width:' + t + 'px;height:' + t + 'px;border-radius:50%;' +
     'background:' + (priv ? OPT_PRIV_COUL : OPT_AVA_COUL) + ';border:1.5px solid #fff;box-shadow:0 1px 2px rgba(0,0,0,.4);box-sizing:border-box;flex:0 0 auto">' +
     '<i class="ti ' + (priv ? 'ti-crown' : 'ti-gift') + '" style="font-size:' + Math.round(t * 0.62) + 'px;line-height:1;color:' + (priv ? '#fff' : '#713f12') + '"></i></span>';
