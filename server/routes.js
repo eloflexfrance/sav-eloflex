@@ -10115,7 +10115,7 @@ async function _diConstruireMails(d, req, veutContact) {
       <p>Nous restons à votre disposition si vous avez la moindre question.</p>
       <p>Bien à vous,</p>
       <div style="margin-top:22px">${SIGNATURE_EMAIL_HTML}</div></div>`;
-      const qui = [d.d3 ? 'deux distributeurs proches de chez vous' : 'un distributeur proche de chez vous', d.d2 ? `un distributeur reconnu <b>${esc(label2)}</b>` : null].filter(Boolean).join(', et ');
+      const qui = [d.d3 ? 'deux distributeurs situés près de votre domicile' : 'un distributeur situé près de votre domicile', d.d2 ? `un distributeur reconnu <b>${esc(label2)}</b>` : null].filter(Boolean).join(' et ');
       let n = 0; const sections = [];
       sections.push(titre(`${++n}. Votre distributeur le plus proche`) + blocDistrib);
       if (d.d3) sections.push(titre(`${++n}. Un autre distributeur de notre réseau`) + blocDistrib3);
@@ -10123,10 +10123,10 @@ async function _diConstruireMails(d, req, veutContact) {
         + `<div style="font-size:13px;color:#555;margin-top:4px">Ce distributeur fait partie de notre réseau ${esc(label2)} : un partenaire de confiance, sélectionné par Eloflex.</div>` + blocDistrib2);
       return `<div style="${st}">
       <p>Bonjour,</p>
-      <p>Vous nous avez contactés pour connaître notre distributeur le plus proche de votre domicile.</p>
-      <p>Vous disposez de <b>${motNb} contacts</b> pour vous accompagner : ${qui}. ${nbContacts === 2 ? 'Vous pouvez contacter l\'un, l\'autre, ou les deux.' : 'Vous pouvez contacter l\'un ou l\'autre, ou plusieurs d\'entre eux.'}</p>
+      <p>Vous nous avez contactés afin de connaître le distributeur Eloflex le plus proche de chez vous.</p>
+      <p>Nous vous proposons ${qui} : ${nbContacts === 2 ? 'vous pouvez contacter l\'un, l\'autre, ou les deux' : 'vous pouvez contacter l\'un ou l\'autre, ou plusieurs d\'entre eux'}. Ils sauront vous renseigner sur nos modèles, nos tarifs et les démarches à suivre.</p>
       ${sections.join('\n')}
-      <p>Ils peuvent se déplacer jusqu'à chez vous et vous renseigner sur nos tarifs et modèles. N'hésitez pas à leur demander un essai avec un de nos modèles : nous ferons le maximum pour trouver une solution afin que cela se réalise.</p>
+      <p>Une fois votre choix fait, le revendeur retenu pourra se déplacer jusqu'à chez vous et organiser un essai avec l'un de nos modèles : nous ferons le maximum pour que cela se réalise.</p>
       <p>${fb ? 'Nous les avons prévenus de votre prochaine prise de contact.' : 'Nous leur communiquons aussi vos coordonnées.'}</p>
       <p>Nous restons à votre disposition si vous avez la moindre question.</p>
       <p>Bien à vous,</p>
