@@ -177,8 +177,16 @@ function toast(msg,icon='ti-check',color=''){
   $('toast-area').innerHTML=`<div class="toast" style="${color?'background:'+color:''}">${icon?`<i class="ti ${icon}"></i>`:''} ${esc(msg)}</div>`;
   setTimeout(()=>{$('toast-area').innerHTML='';},3000);
 }
-function showModal(html){$('modal-area').innerHTML=`<div class="modal-overlay"><div class="modal">${html}</div></div>`;}
-function closeModal(){$('modal-area').innerHTML='';}
+function showModal(html){
+  // Demande d'info ouverte « à côté de la carte » : la fenêtre s'affiche dans le panneau latéral de la carte
+  if(window._diVersDock){ window._diVersDock=false; const dk=document.getElementById('di-dock'); if(dk){ dk.innerHTML=`<div class="modal dock-modal">${html}</div>`; diDockAfficher(true); return; } }
+  $('modal-area').innerHTML=`<div class="modal-overlay"><div class="modal">${html}</div></div>`;
+}
+function closeModal(){
+  const ma=$('modal-area');
+  if(ma && ma.innerHTML.trim()){ ma.innerHTML=''; return; }
+  if(typeof diDockOuvert==='function' && diDockOuvert()) diDockFermer();
+}
 // Fermeture des fenêtres uniquement via les boutons ou la touche Échap (jamais par un clic en dehors)
 document.addEventListener('keydown', function(e){ if(e.key==='Escape'){ var ma=document.getElementById('modal-area'); if(ma && ma.innerHTML.trim()){ closeModal(); } } });
 
@@ -8551,6 +8559,7 @@ function renderCarte(ttl, c, a) {
       legendePriorites() +
       legendeOptions() +
     '</div>' +
+    '<div id="di-dock" style="display:none"></div>' +
     '<div id="carte-leaflet" style="flex:1;height:100%;background:#dce4ec"></div>' +
     '</div>';
 
@@ -8863,6 +8872,7 @@ function afficherMarkers(recadrer) {
     // Filtre par département (recherche "Ville / CP / département") : basé sur le CP du point
     if (_carteDeptGeo && !pointDansDepartement(p, _carteDeptGeo)) return;
     var marker = L.marker([parseFloat(p.lat), parseFloat(p.lng)], { icon: pinIconCarte(p.reseau, p) });
+    marker._pt = p;   // pour retrouver le marqueur d'un distributeur (demande d'info à côté de la carte)
     marker.bindPopup(function(){ return popupCarte(p); }, { maxWidth: 280 });
     marker.on('popupopen', function(e){ wirePopupCarte(e, p); });
     marker.on('popupclose', function(){ effacerCouverture(); });
@@ -8960,7 +8970,9 @@ function popupCarte(p) {
   var peutEcrire = typeof canWriteCarte==='function' && canWriteCarte();
   var secondaires = [];
   if (p.nb_commandes > 0) secondaires.push('<button onclick="filtrerParDistrib(\'' + nomJs + '\')" style="' + btnSec + '"><i class="ti ti-list" style="font-size:13px"></i>' + TR("Commandes") + '</button>');
-  secondaires.push('<button onclick="nouvelleDemandeDepuisCarte(' + (p.client_id||'null') + ',\'' + nomJs + '\')" style="' + btnSec + '"><i class="ti ti-message-plus" style="font-size:13px"></i>' + TR("Demande d'info") + '</button>');
+  secondaires.push(diDockOuvert()
+    ? '<button onclick="nouvelleDemandeDepuisCarte(' + (p.client_id||'null') + ',\'' + nomJs + '\',' + p.id + ')" style="' + btnSec + ';background:#E6F4EA;border-color:#9BD3AE;color:#15803d;font-weight:600"><i class="ti ti-circle-plus" style="font-size:13px"></i>' + TR("Ajouter à la demande") + '</button>'
+    : '<button onclick="nouvelleDemandeDepuisCarte(' + (p.client_id||'null') + ',\'' + nomJs + '\',' + p.id + ')" style="' + btnSec + '"><i class="ti ti-message-plus" style="font-size:13px"></i>' + TR("Demande d'info") + '</button>');
 
   return '<div style="width:272px;font-size:13.5px">' +
     // En-tête : réseau + nom, priorité à droite
@@ -9136,11 +9148,120 @@ function ouvrirFicheDistrib(clientId){
 }
 window.ouvrirFicheDistrib = ouvrirFicheDistrib;
 // Depuis la carte : créer une demande d'info pour ce distributeur (client qui a appelé)
-function nouvelleDemandeDepuisCarte(clientId, nom){
+function nouvelleDemandeDepuisCarte(clientId, nom, pointId){
   if (_carteMap) _carteMap.closePopup();
-  setView('demandes');
-  setTimeout(function(){ if (typeof modalDemande==='function') modalDemande(clientId||null, nom||''); }, 500);
+  var pt = pointId ? (_cartePoints || []).find(function(x){ return x.id === pointId; }) : null;
+  // Demande déjà ouverte à côté de la carte : ce distributeur y est ajouté (principal, 2e ou Privilèges / Avantage)
+  if (diDockOuvert()) { diDockAjouterDistrib(clientId, nom, pt); return; }
+  diDockOuvrir(clientId || null, nom || '', null);
 }
+
+// ══════════════════════════════════════════════════════════════════
+// DEMANDE D'INFO À CÔTÉ DE LA CARTE
+// La fenêtre de demande s'ouvre dans un panneau entre les filtres et la carte (la carte se réduit).
+//  • Depuis la carte : « Demande d'info » ouvre le panneau ; ensuite le même bouton devient
+//    « Ajouter à la demande » : le distributeur cliqué remplit le distributeur principal, puis le
+//    2e distributeur ou le Privilèges / Avantage si ces cases sont cochées.
+//  • Depuis Demandes d'infos : « Nouvelle demande » ouvre la carte avec ce panneau ; chaque
+//    distributeur saisi ou choisi dans la liste est centré sur la carte.
+//  • À la fermeture (Annuler, ✕, ou enregistrement), on revient à la vue d'origine.
+// ══════════════════════════════════════════════════════════════════
+var _diDockOrigine = null;
+function diDockOuvert(){ var d = document.getElementById('di-dock'); return !!(d && d.style.display !== 'none' && d.innerHTML.trim()); }
+window.diDockOuvert = diDockOuvert;
+function diDockAfficher(on){
+  var d = document.getElementById('di-dock'); if (!d) return;
+  if (on) {
+    d.style.cssText = 'display:flex;flex:0 0 clamp(400px, 46%, 640px);height:100%;overflow:hidden;border-right:0.5px solid var(--border);background:var(--bg)';
+  } else { d.style.cssText = 'display:none'; d.innerHTML = ''; }
+  if (_carteMap) setTimeout(function(){ try { _carteMap.invalidateSize(); } catch(e){} }, 60);
+}
+window.diDockAfficher = diDockAfficher;
+// Ouvre la demande dans le panneau (depuis la carte, ou depuis Demandes d'infos → bascule sur la carte)
+function diDockOuvrir(clientId, nom, origine){
+  _diDockOrigine = origine || null;
+  var lancer = function(){
+    if (!document.getElementById('di-dock')) { setTimeout(lancer, 150); return; }
+    window._diVersDock = true;
+    Promise.resolve(modalDemande(clientId || null, nom || '')).then(function(){
+      window._diVersDock = false;
+      if (clientId || nom) setTimeout(function(){ diCarteCentrer(clientId, nom); }, 400);
+    });
+  };
+  if (STATE.view !== 'carte') { setView('carte'); setTimeout(lancer, 700); } else lancer();
+}
+window.diDockOuvrir = diDockOuvrir;
+function diDockFermer(){
+  diDockAfficher(false);
+  if (_diCarteSurbrillance && _carteMap) { try { _carteMap.removeLayer(_diCarteSurbrillance); } catch(e){} _diCarteSurbrillance = null; }
+  if (_diDockOrigine === 'demandes') { _diDockOrigine = null; setView('demandes'); }
+}
+window.diDockFermer = diDockFermer;
+// Depuis Demandes d'infos (bouton « Nouvelle demande »)
+function diNouvelleDemandeCarte(){
+  if (typeof hasAccess === 'function' && !hasAccess('carte')) { modalDemande(); return; }
+  diDockOuvrir(null, '', 'demandes');
+}
+window.diNouvelleDemandeCarte = diNouvelleDemandeCarte;
+
+// Centre la carte sur un distributeur (par fiche, sinon par nom) et ouvre sa bulle
+var _diCarteSurbrillance = null;
+function diCarteCentrer(clientId, nom){
+  if (!_carteMap || !diDockOuvert()) return;
+  var key = function(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); };
+  var pts = _cartePoints || [];
+  var p = clientId ? pts.find(function(x){ return String(x.client_id) === String(clientId); }) : null;
+  if (!p && nom) { var k = key(nom); p = pts.find(function(x){ return key(x.nom) === k; }); }
+  if (!p || p.lat == null || p.lng == null) return false;
+  var m = (_carteMarkers || []).find(function(x){ return x._pt && x._pt.id === p.id; });
+  if (m) { ouvrirPopupMarkerCarte(m); return true; }
+  // Point masqué par les filtres : on centre quand même, avec un repère
+  var ll = [parseFloat(p.lat), parseFloat(p.lng)];
+  _carteMap.setView(ll, 12, { animate: true });
+  if (_diCarteSurbrillance) { try { _carteMap.removeLayer(_diCarteSurbrillance); } catch(e){} }
+  _diCarteSurbrillance = L.circleMarker(ll, { radius: 16, color: '#16a34a', weight: 3, fillOpacity: 0.15 }).addTo(_carteMap)
+    .bindTooltip(_esc(p.nom) + ' — ' + TR('masqué par les filtres'), { permanent: true, direction: 'top' });
+  return true;
+}
+window.diCarteCentrer = diCarteCentrer;
+
+// Ajoute le distributeur cliqué sur la carte à la demande ouverte dans le panneau
+function diDockAjouterDistrib(clientId, nom, pt){
+  var fiche = clientId ? (window._clientsCache || []).find(function(c){ return String(c.id) === String(clientId); }) : null;
+  var nomF = (fiche && fiche.nom) || nom || '';
+  var principal = document.getElementById('di-distrib');
+  if (!principal) return;
+  var o3 = document.getElementById('di-opt3'), o2 = document.getElementById('di-opt2');
+  var estOption = !!(pt && (pt.privileges || pt.avantages)) || !!(fiche && (fiche.privileges || fiche.avantages));
+  // 1) distributeur principal vide → principal
+  if (!principal.value.trim()) {
+    principal.value = nomF; diDistribChange(nomF);
+    if (clientId) { var h = document.getElementById('di-client-id'); if (h) h.value = clientId; }
+    toast(TR('Distributeur principal') + ' : ' + nomF, 'ti-check', 'var(--success)'); return;
+  }
+  if (clientId && String(clientId) === String(gv('di-client-id'))) { toast(TR('Déjà choisi comme distributeur principal'), 'ti-info-circle'); return; }
+  // 2) case Privilèges / Avantage cochée, vide, et distributeur concerné → 3e
+  if (o2 && o2.checked && !gv('di-client2-id') && estOption && clientId) {
+    var sel = document.getElementById('di-distrib2');
+    if (sel) {
+      var opt = Array.from(sel.options).find(function(x){ return String(x.value) === String(clientId); });
+      if (!opt) { opt = document.createElement('option'); opt.value = clientId; opt.setAttribute('data-nom', nomF); opt.textContent = nomF; sel.appendChild(opt); }
+      sel.value = String(clientId); diDistrib2Change();
+      toast(TR('Distributeur Privilèges / Avantage') + ' : ' + nomF, 'ti-check', 'var(--success)'); return;
+    }
+  }
+  // 3) case 2e distributeur cochée et vide → 2e
+  if (o3 && o3.checked && !gv('di-distrib3').trim()) {
+    var i3 = document.getElementById('di-distrib3'); i3.value = nomF; diDistrib3Change(nomF);
+    if (clientId) { var h3 = document.getElementById('di-client3-id'); if (h3) h3.value = clientId; }
+    toast(TR('2e distributeur') + ' : ' + nomF, 'ti-check', 'var(--success)'); return;
+  }
+  if (o2 && o2.checked && !gv('di-client2-id') && !estOption) {
+    toast(TR('Ce distributeur n’est ni Privilèges ni Avantage : cochez « 2e distributeur » pour l’ajouter'), 'ti-alert-triangle', 'var(--warning)'); return;
+  }
+  toast(TR('Cochez « 2e distributeur » ou « 3e distributeur Privilèges / Avantage » dans la demande pour ajouter ce distributeur'), 'ti-info-circle', 'var(--warning)');
+}
+window.diDockAjouterDistrib = diDockAjouterDistrib;
 window.nouvelleDemandeDepuisCarte = nouvelleDemandeDepuisCarte;
 
 function filtrerParDistrib(nom) {
@@ -11356,7 +11477,7 @@ async function renderDemandes(ttl,c,a){
   ttl.textContent = TR("Demandes d'informations");
   a.innerHTML = `<label class="btn sm" style="cursor:pointer"><input type="file" accept=".xlsx,.xls" style="display:none" onchange="importDemandesExcel(this)"><i class="ti ti-upload"></i> ${TR('Importer Excel')}</label>
     <button class="btn sm" onclick="exporterDemandes()"><i class="ti ti-download"></i> ${TR('Export')}</button>
-    <button class="btn sm primary" onclick="modalDemande()"><i class="ti ti-plus"></i> ${TR('Nouvelle demande')}</button>`;
+    <button class="btn sm primary" onclick="diNouvelleDemandeCarte()" title="${TR('Ouvre la demande à côté de la carte : le distributeur saisi y est centré')}"><i class="ti ti-plus"></i> ${TR('Nouvelle demande')}</button>`;
   let stats={total:0,non_traitees:0,par_statut:{}}; try{ stats=await API.demandesInfoStats(); }catch(e){}
   const tiles = `<div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px">
     <div class="stat-card"><div class="stat-label">${TR('Total')}</div><div class="stat-value">${stats.total||0}</div></div>
@@ -11804,12 +11925,14 @@ function diDistrib2Change(){
   const o=sel.options[sel.selectedIndex];
   const h=$('di-client2-id'), n=$('di-distrib2-nom');
   if(h) h.value=sel.value||''; if(n) n.value=sel.value?(o.getAttribute('data-nom')||''):'';
+  if(sel.value && typeof diCarteCentrer==='function') diCarteCentrer(sel.value, o.getAttribute('data-nom'));
 }
 window.diDistrib2Change = diDistrib2Change;
 function diDistribChange(nom){
   const val=(nom||'').trim();
   const m=(window._clientsCache||[]).find(c=>(c.nom||'').toLowerCase()===val.toLowerCase());
   const h=$('di-client-id'); if(h) h.value = m?m.id:'';
+  if(m && typeof diCarteCentrer==='function') { clearTimeout(window._diCentreT); window._diCentreT=setTimeout(()=>diCarteCentrer(m.id, m.nom), 250); }
   const lien=$('di-distrib-lien');
   if(lien){
     if(!val){ lien.innerHTML=''; }
@@ -11843,13 +11966,18 @@ window.diDistribHideDrop=diDistribHideDrop;
 // Options « 2e distributeur » / « 3e distributeur Privilèges / Avantage » (cases à cocher)
 function diOptToggle(){
   for(const k of ['2','3']){ const c=document.getElementById('di-opt'+k), b=document.getElementById('di-opt'+k+'-bloc'); if(c&&b) b.style.display=c.checked?'block':'none'; }
-  const c3=document.getElementById('di-opt3'); if(c3&&c3.checked){ const i=document.getElementById('di-distrib3'); if(i&&!i.value) setTimeout(()=>i.focus(),0); }
+  const dock = typeof diDockOuvert==='function' && diDockOuvert();
+  const c3=document.getElementById('di-opt3'); if(c3&&c3.checked){ const i=document.getElementById('di-distrib3');
+    if(dock){ if(i) i.placeholder=TR('Saisir le nom, ou cliquer un distributeur sur la carte → « Ajouter à la demande »'); }
+    else if(i&&!i.value) setTimeout(()=>i.focus(),0); }
+  const c2=document.getElementById('di-opt2'); if(dock && c2 && c2.checked && !gv('di-client2-id')) toast(TR('Choisissez dans la liste, ou cliquez un distributeur Privilèges / Avantage sur la carte → « Ajouter à la demande »'),'ti-map-pin');
 }
 window.diOptToggle=diOptToggle;
 function diDistrib3Change(nom, init){
   const val=(nom||'').trim();
   const m=(window._clientsCache||[]).find(c=>(c.nom||'').toLowerCase()===val.toLowerCase());
   const h=$('di-client3-id'); if(h && !(init && h.value && !m)) h.value = m?m.id:'';
+  if(m && !init && typeof diCarteCentrer==='function') { clearTimeout(window._diCentreT); window._diCentreT=setTimeout(()=>diCarteCentrer(m.id, m.nom), 250); }
   const lien=$('di-distrib3-lien');
   if(lien){
     if(!val) lien.innerHTML='';
