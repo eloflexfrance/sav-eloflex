@@ -7491,10 +7491,17 @@ function memeEntite(a, b) {
   const na = normNom(a), nb = normNom(b);
   if (!na || !nb) return false;
   if (na === nb) return true;
-  const ta = motsNom(a), tb = motsNom(b);
+  // Initiales séparées regroupées : « A A Z MEDICAL » → « aaz medical »
+  const mots = n => n.replace(/\b([a-z0-9])(?: ([a-z0-9])\b)+/g, m => m.replace(/ /g, '')).split(' ').filter(w => w.length > 1 && !MOTS_VIDES.has(w));
+  const ta = mots(na), tb = mots(nb);
   if (!ta.length || !tb.length) return false;
   const [petit, grand] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
-  return petit.every(w => grand.includes(w)) && petit.some(w => w.length >= 4);
+  if (!petit.every(w => grand.includes(w))) return false;
+  // Mêmes mots exactement (ex. « MEDICAL SERVICE » / « MEDICAL SERVICE SARL ») : même entité
+  if (ta.length === tb.length) return true;
+  // Sinon, il faut au moins un mot DISTINCTIF en commun (pas seulement « medical », « materiel »…) :
+  // « A A Z MEDICAL » ne doit pas être rapproché de « A2S MATERIEL MEDICAL ».
+  return petit.some(w => w.length >= 2 && !/^\d+$/.test(w) && !MOTS_GENERIQUES.has(w) && !['au','aux','en','sur','sous','st','ste','lez','les'].includes(w));
 }
 
 // Route: données carte (points + rattachement aux commandes)
