@@ -9178,13 +9178,14 @@ function diDockAfficher(on){
 }
 window.diDockAfficher = diDockAfficher;
 // Ouvre la demande dans le panneau (depuis la carte, ou depuis Demandes d'infos → bascule sur la carte)
-function diDockOuvrir(clientId, nom, origine){
+function diDockOuvrir(clientId, nom, origine, apres){
   _diDockOrigine = origine || null;
   var lancer = function(){
     if (!document.getElementById('di-dock')) { setTimeout(lancer, 150); return; }
     window._diVersDock = true;
     Promise.resolve(modalDemande(clientId || null, nom || '')).then(function(){
       window._diVersDock = false;
+      if (typeof apres === 'function') { try { apres(); } catch(e){} }
       if (clientId || nom) setTimeout(function(){ diCarteCentrer(clientId, nom); }, 400);
     });
   };
@@ -11718,9 +11719,11 @@ window.confirmerReaffectation = confirmerReaffectation;
 // Bouton « + » sur chaque distributeur : nouvelle demande déjà rattachée à ce distributeur
 async function diNouvelleDemandeGroupe(gid){
   const nom=(window._DI_GID2NOM||{})[gid]; const g=(window._DI_GROUPS||{})[nom]; if(!g) return;
-  await modalDemande(g.client_id||null, g.nom);
-  const el=document.getElementById('di-distrib'); if(el && !el.value){ el.value=g.nom; diDistribChange(g.nom); }
-  const n=document.getElementById('di-nom'); if(n) n.focus();
+  const finir=()=>{ const el=document.getElementById('di-distrib'); if(el && !el.value){ el.value=g.nom; diDistribChange(g.nom); }
+    const n=document.getElementById('di-nom'); if(n) n.focus(); };
+  // Avec accès à la carte : la demande s'ouvre à côté de la carte, centrée sur ce distributeur
+  if(typeof hasAccess!=='function' || hasAccess('carte')){ diDockOuvrir(g.client_id||null, g.nom, 'demandes', finir); return; }
+  await modalDemande(g.client_id||null, g.nom); finir();
 }
 window.diNouvelleDemandeGroupe = diNouvelleDemandeGroupe;
 // Popup « coordonnées du distributeur » (au lieu d'ouvrir la fiche complète)
@@ -11754,7 +11757,7 @@ async function diPopupDistrib(clientId){
     </div>
     <div class="modal-footer"><button class="btn" style="margin-right:auto" onclick="closeModal();ouvrirFicheDistrib(${c.id})"><i class="ti ti-external-link"></i> ${TR('Fiche complète')}</button>
       <button class="btn" onclick="closeModal()">${TR('Fermer')}</button>
-      <button class="btn primary" onclick="closeModal();modalDemande(window._DI_POPUP_C.id, window._DI_POPUP_C.nom)"><i class="ti ti-plus"></i> ${TR('Nouvelle demande')}</button></div>`);
+      <button class="btn primary" onclick="closeModal();(typeof hasAccess!=='function'||hasAccess('carte'))?diDockOuvrir(window._DI_POPUP_C.id, window._DI_POPUP_C.nom, 'demandes'):modalDemande(window._DI_POPUP_C.id, window._DI_POPUP_C.nom)"><i class="ti ti-plus"></i> ${TR('Nouvelle demande')}</button></div>`);
 }
 window.diPopupDistrib = diPopupDistrib;
 function voirDemandesDistrib(nom){ DEMANDES_FILTRE={statut:'',non_traitees:false,q:nom}; DEMANDES_VUE='liste'; render(); }
