@@ -11967,6 +11967,8 @@ window.diDistribHideDrop=diDistribHideDrop;
 function diOptToggle(){
   for(const k of ['2','3']){ const c=document.getElementById('di-opt'+k), b=document.getElementById('di-opt'+k+'-bloc'); if(c&&b) b.style.display=c.checked?'block':'none'; }
   const dock = typeof diDockOuvert==='function' && diDockOuvert();
+  // Liste Privilèges / Avantage rechargée à l'ouverture de la case : distances à jour avec la ville / le CP du patient
+  const c2o=document.getElementById('di-opt2'); if(c2o && c2o.checked && typeof diChargerPremium==='function') diChargerPremium();
   const c3=document.getElementById('di-opt3'); if(c3&&c3.checked){ const i=document.getElementById('di-distrib3');
     if(dock){ if(i) i.placeholder=TR('Saisir le nom, ou cliquer un distributeur sur la carte → « Ajouter à la demande »'); }
     else if(i&&!i.value) setTimeout(()=>i.focus(),0); }

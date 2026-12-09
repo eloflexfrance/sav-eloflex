@@ -9584,6 +9584,22 @@ router.get('/demandes-info/par-distributeur', requireAuth, async (req, res) => {
 });
 
 // Distributeurs Privilèges / Avantage proposables en 2e contact, classés par distance du patient (ville / CP)
+// Centre d'une commune française à partir du CP et/ou du nom (geo.api.gouv.fr) — mis en cache
+const _diCacheCommune = new Map();
+async function _diPositionCommune(cp, ville) {
+  const axios = require('axios');
+  const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\bst\b/g, 'saint').replace(/[^a-z0-9]+/g, ' ').trim();
+  const k = norm(cp) + '|' + norm(ville);
+  if (_diCacheCommune.has(k)) return _diCacheCommune.get(k);
+  let liste = [];
+  const cpOk = /^\d{5}$/.test(String(cp || '').trim());
+  if (cpOk) liste = (await axios.get('https://geo.api.gouv.fr/communes', { params: { codePostal: String(cp).trim(), fields: 'nom,centre', format: 'json' }, timeout: 6000 })).data || [];
+  if (!liste.length && ville) liste = (await axios.get('https://geo.api.gouv.fr/communes', { params: { nom: ville, fields: 'nom,centre', boost: 'population', limit: 5, format: 'json' }, timeout: 6000 })).data || [];
+  const c = (ville && liste.find(x => norm(x.nom) === norm(ville))) || liste[0];
+  const pos = c && c.centre && Array.isArray(c.centre.coordinates) ? { lat: c.centre.coordinates[1], lng: c.centre.coordinates[0] } : null;
+  if (pos) { if (_diCacheCommune.size > 2000) _diCacheCommune.clear(); _diCacheCommune.set(k, pos); }
+  return pos;
+}
 router.get('/demandes-info/distributeurs-premium', requireAuth, async (req, res) => {
   try {
     const rows = await db.all(`SELECT c.id, c.nom, c.ville, c.cp, COALESCE(c.privileges,FALSE) AS privileges, COALESCE(c.avantages,FALSE) AS avantages,
@@ -9593,7 +9609,9 @@ router.get('/demandes-info/distributeurs-premium', requireAuth, async (req, res)
       WHERE (c.privileges IS TRUE OR c.avantages IS TRUE) AND c.type IS DISTINCT FROM 'Particulier'`);
     const cp = String(req.query.cp || '').trim(), ville = String(req.query.ville || '').trim();
     let pos = null;
-    if (cp || ville) { try { pos = await geocoderLibre([cp, ville].filter(Boolean).join(' '), 'France'); } catch (_) { pos = null; } }
+    // Position du patient : centre de la commune (API Géo de l'État, fiable et sans quota), sinon géocodeur libre
+    if (cp || ville) { try { pos = await _diPositionCommune(cp, ville); } catch (_) { pos = null; } }
+    if (!pos && (cp || ville)) { try { pos = await geocoderLibre([cp, ville].filter(Boolean).join(' '), 'France'); } catch (_) { pos = null; } }
     const rad = x => x * Math.PI / 180;
     const km = (a, b, c, d) => { const R = 6371, dl = rad(c - a), dg = rad(d - b);
       const h = Math.sin(dl / 2) ** 2 + Math.cos(rad(a)) * Math.cos(rad(c)) * Math.sin(dg / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
