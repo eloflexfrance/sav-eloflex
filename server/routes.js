@@ -7486,14 +7486,23 @@ function motsNom(s) {
   normNom = function(s){ const k = String(s||''); let v = _nc.get(k); if (v === undefined){ v = _rawNorm(k); if (_nc.size < 50000) _nc.set(k, v); } return v; };
   motsNom = function(s){ const k = String(s||''); let v = _mc.get(k); if (v === undefined){ v = _rawMots(k); if (_mc.size < 50000) _mc.set(k, v); } return v; };
 })();
+// Mots d'un nom normalisé, initiales séparées regroupées (« A A Z MEDICAL » → aaz, medical) — mis en cache :
+// memeEntite est appelé des centaines de milliers de fois par GET /carte/points
+const _cacheMotsEntite = new Map();
+function _motsEntite(n) {
+  let v = _cacheMotsEntite.get(n);
+  if (v === undefined) {
+    v = n.replace(/\b([a-z0-9])(?: ([a-z0-9])\b)+/g, m => m.replace(/ /g, '')).split(' ').filter(w => w.length > 1 && !MOTS_VIDES.has(w));
+    if (_cacheMotsEntite.size < 50000) _cacheMotsEntite.set(n, v);
+  }
+  return v;
+}
 // true si les deux noms désignent vraisemblablement la même entité
 function memeEntite(a, b) {
   const na = normNom(a), nb = normNom(b);
   if (!na || !nb) return false;
   if (na === nb) return true;
-  // Initiales séparées regroupées : « A A Z MEDICAL » → « aaz medical »
-  const mots = n => n.replace(/\b([a-z0-9])(?: ([a-z0-9])\b)+/g, m => m.replace(/ /g, '')).split(' ').filter(w => w.length > 1 && !MOTS_VIDES.has(w));
-  const ta = mots(na), tb = mots(nb);
+  const ta = _motsEntite(na), tb = _motsEntite(nb);
   if (!ta.length || !tb.length) return false;
   const [petit, grand] = ta.length <= tb.length ? [ta, tb] : [tb, ta];
   if (!petit.every(w => grand.includes(w))) return false;

@@ -9193,6 +9193,7 @@ function diDockOuvrir(clientId, nom, origine, apres){
 }
 window.diDockOuvrir = diDockOuvrir;
 function diDockFermer(){
+  if (_carteMap) { try { _carteMap.closePopup(); } catch(e){} }
   diDockAfficher(false);
   if (_diCarteSurbrillance && _carteMap) { try { _carteMap.removeLayer(_diCarteSurbrillance); } catch(e){} _diCarteSurbrillance = null; }
   if (_diDockOrigine === 'demandes') { _diDockOrigine = null; setView('demandes'); }
