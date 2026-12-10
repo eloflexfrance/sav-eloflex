@@ -3292,7 +3292,9 @@ router.post('/transferts/:id/mail', async (req, res) => {
       ${ligne('Réservation', esc2(t.reference_transport || ''))}
       ${ligne('N° de suivi', t.num_suivi ? (lien ? `<a href="${lien}" style="color:#2B7DC7">${esc2(t.num_suivi)}</a>` : esc2(t.num_suivi)) : '')}
     </table>`;
-    const pj = docs.length ? `<p>Vous trouverez en pièces jointes : ${docs.map(d => '<b>' + esc2(d.nom) + '</b>').join(', ')}.</p>` : '';
+    // Pièces jointes : pour un enlèvement, on précise le rôle de chaque PDF DSV
+    const rolePj = n => !retour ? '' : /etiquette|étiquette|booking|barcode|label/i.test(n) ? ' — à imprimer et à coller sur le colis' : /bon de transport|summary/i.test(n) ? ' — à remettre au chauffeur' : '';
+    const pj = docs.length ? `<p>Vous trouverez en pièces jointes :</p><ul style="margin-top:0">${docs.map(d => '<li><b>' + esc2(d.nom) + '</b>' + rolePj(d.nom) + '</li>').join('')}</ul>` : '';
     const corps = retour
       ? `<p>Bonjour${distrib.contact ? ' ' + esc2(distrib.contact) : ''},</p>
          <p>Nous avons organisé avec <b>${esc2(t.transporteur || 'notre transporteur')}</b> l'enlèvement du fauteuil Eloflex ci-dessous dans vos locaux :</p>

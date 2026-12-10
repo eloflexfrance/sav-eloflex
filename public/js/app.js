@@ -6155,17 +6155,30 @@ window.buildParcPlanning = buildParcPlanning;
 async function modalTransfert(id, ouvrirPdf, pre){
   const d = id ? await API.transfert(id) : Object.assign({}, pre||{});
   TMP_CLIENTS = await API.clients();
-  window._TR_DOCS = [];
+  window._TR_DOCS = []; window._TR_DSV = {};
   let docs = []; if(id){ try{ docs = await API.transfertDocuments(id); }catch(_){} }
   showModal(`<div class="modal-header"><i class="ti ti-arrows-exchange" style="font-size:19px;color:var(--accent)"></i><h2>${id?t('transferts_modal_edit'):t('transferts_modal_new')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body">
       <div id="tr-dsv-zone" style="border:1.5px dashed #9cc3ea;background:#f3f8fd;border-radius:10px;padding:10px 12px;margin-bottom:12px"
         ondragover="event.preventDefault();this.style.background='#e3effb'" ondragleave="this.style.background='#f3f8fd'"
         ondrop="event.preventDefault();this.style.background='#f3f8fd';trDsvFichiers(event.dataTransfer.files)">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
           <i class="ti ti-file-import" style="font-size:22px;color:var(--accent)"></i>
-          <div style="flex:1;min-width:200px;font-size:13px"><b>${TR('Documents DSV')}</b> — ${TR('glissez ici le bon de transport et l’étiquette (PDF) : fauteuil, distributeurs, dates et n° de suivi sont remplis automatiquement, et les PDF seront joints au mail du distributeur.')}</div>
-          <label class="btn sm" style="cursor:pointer"><i class="ti ti-upload"></i> ${TR('Choisir les PDF')}<input type="file" id="tr-dsv-input" accept="application/pdf" multiple style="display:none" onchange="trDsvFichiers(this.files)"></label>
+          <div style="flex:1;min-width:200px;font-size:13px"><b>${TR('Documents DSV')}</b> — ${TR('déposez les 2 PDF (ici ou chacun dans sa case) : ils sont reconnus automatiquement, et fauteuil, distributeurs, dates et n° de suivi sont remplis. Les 2 PDF sont joints au mail du distributeur.')}</div>
+          <label class="btn sm" style="cursor:pointer" title="${TR('Sélectionnez les 2 PDF en même temps')}"><i class="ti ti-upload"></i> ${TR('Choisir les 2 PDF')}<input type="file" id="tr-dsv-input" accept="application/pdf" multiple style="display:none" onchange="trDsvFichiers(this.files);this.value=''"></label>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px">
+          ${[['etiquette','ti-barcode',TR('Étiquette à imprimer'),'booking-barcode-…'],['bon','ti-file-text',TR('Bon de transport'),'summary-…']].map(([k,ic,lib,ex])=>`
+          <div id="tr-dsv-case-${k}" style="background:#fff;border:1px solid var(--border);border-radius:9px;padding:8px 10px"
+            ondragover="event.preventDefault();event.stopPropagation();this.style.borderColor='var(--accent)'" ondragleave="this.style.borderColor=''"
+            ondrop="event.preventDefault();event.stopPropagation();this.style.borderColor='';trDsvFichiers(event.dataTransfer.files,'${k}')">
+            <div style="display:flex;align-items:center;gap:8px">
+              <i class="ti ${ic}" style="font-size:18px;color:var(--accent)"></i>
+              <div style="flex:1;min-width:0"><b style="font-size:13px">${lib}</b> <span style="font-size:11.5px;color:var(--text3)">(${ex})</span>
+                <div id="tr-dsv-etat-${k}" style="font-size:12px;color:var(--text3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${TR('Aucun fichier')}</div></div>
+              <label class="btn sm" style="cursor:pointer"><i class="ti ti-upload"></i><input type="file" accept="application/pdf" style="display:none" onchange="trDsvFichiers(this.files,'${k}');this.value=''"></label>
+            </div>
+          </div>`).join('')}
         </div>
         <div id="tr-dsv-res" style="font-size:12.5px;margin-top:6px"></div>
         <div id="tr-docs-liste" style="font-size:12.5px;margin-top:4px">${docs.map(x=>`<span style="display:inline-flex;align-items:center;gap:4px;background:#fff;border:0.5px solid var(--border);border-radius:99px;padding:2px 9px;margin:2px 4px 2px 0"><i class="ti ti-file-type-pdf" style="color:#d33"></i><a href="/api/transferts/${id}/documents/${x.id}" target="_blank" rel="noopener" style="color:inherit">${esc(x.nom)}</a><i class="ti ti-x" style="cursor:pointer;color:var(--text3)" title="${TR('Retirer')}" onclick="trSupprDoc(${id},${x.id},this)"></i></span>`).join('')}</div>
@@ -6267,6 +6280,9 @@ async function modalTransfert(id, ouvrirPdf, pre){
   // ouverture directe du sélecteur de fichiers
   if(ouvrirPdf) setTimeout(()=>{ const i=document.getElementById('tr-dsv-input'); if(i) i.click(); },150);
   if(id) etatZone('transferts', id);
+  // PDF déjà joints à ce transfert : affichés dans leur case
+  for(const x of docs){ const k=/etiquette|étiquette|booking|barcode|label/i.test(x.nom)?'etiquette':/bon|summary|transport/i.test(x.nom)?'bon':null;
+    const el=k&&document.getElementById('tr-dsv-etat-'+k); if(el) el.innerHTML=`<span style="color:var(--success)"><i class="ti ti-paperclip"></i> ${TR('Déjà joint')} : ${esc(x.nom)}</span>`; }
   trPretMaj();
   // mail déjà envoyé
   if(d.mail_envoye_at){ const r=document.getElementById('tr-dsv-res'); if(r) r.innerHTML=`<span style="color:var(--success)"><i class="ti ti-mail-check"></i> ${TR('Distributeur prévenu le')} ${fd(String(d.mail_envoye_at).slice(0,10))}${d.mail_envoye_a?' ('+esc(d.mail_envoye_a)+')':''}</span>`; }
@@ -6447,6 +6463,12 @@ function _parserDsv(txt){
   // N° de série (colonne « Marques et numéros », parfois coupé sur 2 lignes : A08L251000 / 6015)
   const ser=/\b([A-Z]{1,2}\d[A-Z0-9]{7,})\b(?:\s*\n\s*(\d{2,8})\s*\n)?/.exec(pos);
   if(ser){ r.series=ser[2]?[ser[1]+ser[2],ser[1]]:[ser[1]]; r.serie=r.series[0]; }
+  // Plusieurs fauteuils dans la même réservation (une ligne par position)
+  const tousSer=[]; const reS=/\b([A-Z]{1,2}\d[A-Z0-9]{7,})\b(?:\s*\n\s*(\d{2,8})\s*\n)?/g; let xs;
+  while((xs=reS.exec(pos))){ const v=xs[2]?xs[1]+xs[2]:xs[1]; if(!tousSer.includes(v)) tousSer.push(v); }
+  if(tousSer.length>1) r.autres_series=tousSer;
+  const pk=/Package\s*:\s*\d+\s*\/\s*(\d+)/i.exec(txt); if(pk) r.colis=parseInt(pk[1]);
+  const wt=/Weight\s*:\s*[\d,.]+\s*\/\s*([\d,.]+)\s*kgs/i.exec(txt); if(wt) r.poids_total=wt[1]+' kg';
   const poids=/([\d,]+)\s*kgs/i.exec(pos); if(poids) r.poids=poids[1]+' kg';
   const bloc=(deb)=>{ const b=(new RegExp(deb+'\\s*([\\s\\S]*?)(?:Adresse d|Informations g|\\n\\d+\\/\\d+\\s|Document n|$)','i').exec(txt)||[])[1]||''; if(!b) return null;
     const lignes=b.split('\n').map(x=>x.trim()).filter(Boolean);
@@ -6457,6 +6479,7 @@ function _parserDsv(txt){
   r.enlevement = bloc("Adresse d'enl[èe]vement") || bloc('From');
   if(r.enlevement && !r.bon){ const av=(/^\s*([^\n]+?)\s*\n\s*From/i.exec(txt)||[])[1]; if(av && !/from/i.test(av)) r.enlevement.nom=(av.trim()+' '+r.enlevement.nom).trim(); }
   r.destinataire = bloc('Adresse du destinataire\\*?') || bloc('To');
+  for(const k of ['enlevement','destinataire']) if(r[k]&&r[k].nom) r[k].nom=r[k].nom.replace(/\s*-\s*$/,'').trim();
   return r;
 }
 // Fiche distributeur correspondant à un bloc d'adresse DSV
@@ -6474,22 +6497,47 @@ function _clientPourBloc(bl){
   const best=L.map(c=>({c,s:sc(c)})).filter(x=>x.s>=3).sort((a,b)=>b.s-a.s)[0];
   return best?best.c:null;
 }
-async function trDsvFichiers(files){
+// Les 2 PDF DSV : « booking-barcode-… » = étiquette à imprimer, « summary-… » = bon de transport.
+// Chaque PDF va dans sa case (par son nom, sinon par son contenu) ; les informations des deux sont fusionnées
+// (le bon de transport prime), et on vérifie qu'ils concernent bien la même réservation.
+async function trDsvFichiers(files, force){
   const res=document.getElementById('tr-dsv-res'); if(!files||!files.length) return;
+  window._TR_DSV = window._TR_DSV || {};
   res.innerHTML='<i class="ti ti-loader-2"></i> '+TR('Lecture des PDF…');
-  const info={}, noms=[], parses=[];
   try{
-    for(const f of Array.from(files)){
-      if(!/pdf$/i.test(f.type||f.name)) continue;
+    const liste=Array.from(files).filter(f=>/pdf$/i.test(f.type||f.name));
+    for(const f of liste){
       const buf=await f.arrayBuffer();
       const b64=await new Promise(ok=>{ const fr=new FileReader(); fr.onload=()=>ok(String(fr.result).split(',')[1]); fr.readAsDataURL(f); });
-      window._TR_DOCS.push({nom:f.name,type:'application/pdf',base64:b64}); noms.push(f.name);
-      parses.push(_parserDsv(await _texteFichierPdf(buf)));
+      const p=_parserDsv(await _texteFichierPdf(buf));
+      let k = force && liste.length===1 ? force
+        : /booking[-_ ]?barcode|etiquette|étiquette|label/i.test(f.name) ? 'etiquette'
+        : /summary|bon[-_ ]de|transport/i.test(f.name) ? 'bon'
+        : (p.bon ? 'bon' : 'etiquette');
+      window._TR_DSV[k]={ nom:f.name, base64:b64, p };
     }
-    // Le bon de transport (plus complet) prime sur l'étiquette
-    parses.sort((a,b)=>(b.bon?1:0)-(a.bon?1:0));
-    for(const p of parses) for(const k of Object.keys(p)) if(p[k] && !info[k]) info[k]=p[k];
   }catch(e){ res.innerHTML='<span style="color:var(--danger)">'+esc(e.message)+'</span>'; return; }
+  await trDsvAppliquer();
+}
+window.trDsvFichiers = trDsvFichiers;
+async function trDsvAppliquer(){
+  const res=document.getElementById('tr-dsv-res'); const D=window._TR_DSV||{};
+  const E=D.etiquette, B=D.bon;
+  // Cases
+  for(const [k,x] of [['etiquette',E],['bon',B]]){
+    const el=document.getElementById('tr-dsv-etat-'+k); if(!el) continue;
+    el.innerHTML = x ? `<i class="ti ti-x" style="cursor:pointer;color:var(--danger)" title="${TR('Retirer ce PDF')}" onclick="trDsvRetirer('${k}')"></i> <span style="color:var(--success)"><i class="ti ti-check"></i> ${x.p.reservation?esc(x.p.reservation)+' · ':''}${esc(x.nom)}</span>` : TR('Aucun fichier');
+  }
+  // Pièces jointes, renommées clairement pour le distributeur
+  const resa=(B&&B.p.reservation)||(E&&E.p.reservation)||'';
+  window._TR_DOCS=[];
+  const rE=(E&&E.p.reservation)||resa, rB=(B&&B.p.reservation)||resa;
+  if(E) window._TR_DOCS.push({nom:`Etiquette DSV a imprimer${rE?' - '+rE:''}.pdf`, type:'application/pdf', base64:E.base64});
+  if(B) window._TR_DOCS.push({nom:`Bon de transport DSV${rB?' - '+rB:''}.pdf`, type:'application/pdf', base64:B.base64});
+  if(!E&&!B){ res.innerHTML=''; return; }
+  // Fusion : le bon de transport prime, l'étiquette complète
+  const info={};
+  for(const x of [B,E].filter(Boolean)) for(const k of Object.keys(x.p)) if(x.p[k] && !info[k]) info[k]=x.p[k];
   const set=(id,v)=>{ const el=document.getElementById(id); if(el&&v) el.value=v; };
   set('tr-reference',info.reservation); set('tr-num-suivi',info.stt||info.reservation); set('tr-date-depart',info.date_depart);
   set('tr-creneau',info.creneau); set('tr-liv-est',info.livraison);
@@ -6508,15 +6556,25 @@ async function trDsvFichiers(files){
     if(!fautOk){ set('tr-fauteuil-search',info.serie); searchFauteuilTransfert(info.serie); }
   }
   const notes=document.getElementById('tr-notes');
-  if(notes && !notes.value.trim()) notes.value=[info.reservation?'Réservation DSV '+info.reservation:'', info.poids?'Poids '+info.poids:''].filter(Boolean).join(' · ');
-  const ok=x=>`<span style="color:var(--success)"><i class="ti ti-check"></i> ${x}</span>`, ko=x=>`<span style="color:var(--warning)"><i class="ti ti-alert-triangle"></i> ${x}</span>`;
-  res.innerHTML=[ noms.length+' '+TR('PDF prêt(s) à joindre')+' : '+noms.map(esc).join(', '),
-    info.serie?(fautOk?ok(TR('Fauteuil')+' '+esc(info.serie)):ko(TR('Fauteuil')+' '+esc(info.serie)+' : '+TR('à confirmer dans la liste'))):ko(TR('N° de série non trouvé')),
+  const resume=[info.reservation?'Réservation DSV '+info.reservation:'', info.colis>1?info.colis+' colis':'', (info.poids_total||info.poids)?'Poids '+(info.poids_total||info.poids):''].filter(Boolean).join(' · ');
+  if(notes && (!notes.value.trim() || /^Réservation DSV /.test(notes.value.trim()))) notes.value=resume;
+  const ok=x=>`<span style="color:var(--success)"><i class="ti ti-check"></i> ${x}</span>`, ko=x=>`<span style="color:var(--warning)"><i class="ti ti-alert-triangle"></i> ${x}</span>`, err=x=>`<span style="color:var(--danger);font-weight:600"><i class="ti ti-alert-octagon"></i> ${x}</span>`;
+  const diff = E&&B&&E.p.reservation&&B.p.reservation&&E.p.reservation!==B.p.reservation;
+  res.innerHTML=[
+    diff?err(TR('Les 2 PDF ne concernent pas la même réservation')+` (${TR('étiquette')} ${esc(E.p.reservation)} / ${TR('bon')} ${esc(B.p.reservation)}) : ${TR('vérifiez les fichiers')}`):'',
+    E&&B&&!diff?ok(TR('Étiquette et bon de transport de la même réservation')+' '+esc(resa)):'',
+    !B?ko(TR('Bon de transport (summary) manquant : n° de suivi, fauteuil et livraison estimée ne sont pas connus')):'',
+    !E?ko(TR('Étiquette à imprimer (booking-barcode) manquante')):'',
+    info.serie?(fautOk?ok(TR('Fauteuil')+' '+esc(info.serie)):ko(TR('Fauteuil')+' '+esc(info.serie)+' : '+TR('à confirmer dans la liste'))):(B?ko(TR('N° de série non trouvé')):''),
+    info.autres_series?ko(TR('Plusieurs fauteuils dans cette réservation')+' ('+info.autres_series.map(esc).join(', ')+') : '+TR('un transfert par fauteuil')):'',
     dep?ok(TR('Départ')+' : '+esc(dep.nom)):ko(TR('Départ')+' : '+esc(info.enlevement?info.enlevement.nom:'?')+' — '+TR('fiche à choisir')),
     arr?ok(TR('Arrivée')+' : '+esc(arr.nom)):ko(TR('Arrivée')+' : '+esc(info.destinataire?info.destinataire.nom:'?')+' — '+TR('fiche à choisir')),
     info.stt?ok(TR('Suivi')+' '+esc(info.stt)):'' ].filter(Boolean).join('<br>');
 }
-window.trDsvFichiers = trDsvFichiers;
+window.trDsvAppliquer = trDsvAppliquer;
+function trDsvRetirer(k){ if(window._TR_DSV) delete window._TR_DSV[k]; trDsvAppliquer(); }
+window.trDsvRetirer = trDsvRetirer;
+
 async function trSupprDoc(id, docId, el){
   if(!confirm(TR('Retirer ce document du transfert ?'))) return;
   try{ await API.transfertSupprimerDocument(id, docId); const s=el.closest('span'); if(s) s.remove(); }catch(e){ alert(e.message); }
@@ -6564,7 +6622,7 @@ async function saveTransfert(id, prevenir){
   try{
     const r = id?await API.updateTransfert(id,data):await API.createTransfert(data);
     const tid = id || (r && r.id);
-    if(tid && (window._TR_DOCS||[]).length){ await API.transfertAjouterDocuments(tid, window._TR_DOCS); window._TR_DOCS=[]; }
+    if(tid && (window._TR_DOCS||[]).length){ await API.transfertAjouterDocuments(tid, window._TR_DOCS); window._TR_DOCS=[]; window._TR_DSV={}; }
     toast(id?t('msg_inter_maj'):t('msg_inter_cree'),'ti-arrows-exchange');
     closeModal(); if(STATE.view==='transferts'||STATE.view==='prets') render();
     if(prevenir && tid) setTimeout(()=>modalMailTransfert(tid),200);
