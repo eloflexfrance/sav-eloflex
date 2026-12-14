@@ -10175,14 +10175,15 @@ async function renderPrets(ttl,c,a){
   if(!rows.length){ c.innerHTML=`<div class="empty"><i class="ti ti-file-certificate"></i>${TR('Aucun bon de prêt pour le moment.')}<br><span style="font-size:13px;color:var(--text3)">${TR('Créez-en un depuis une fiche distributeur ou avec « Nouveau bon de prêt ».')}</span></div>`; return; }
   const fdate = d => d ? fd((''+d).slice(0,10)) : '—';
   // Retour du fauteuil (transfert lié) : filtre « Retours en cours » / « Retournés »
-  const enRetour = p => (p.retour_transfert_id && p.retour_statut!=='Arrivé') || p.statut==='retour_en_cours';
-  const retourne = p => (p.retour_transfert_id && p.retour_statut==='Arrivé') || p.statut==='cloture';
-  const nbRetour = rows.filter(enRetour).length, nbRetourne = rows.filter(retourne).length;
+  // 3 onglets exclusifs : En cours / Retours en cours / Retournés (un prêt n'apparaît que dans un seul)
+  const retourne = p => p.statut==='cloture' || (p.retour_transfert_id && p.retour_statut==='Arrivé');
+  const enRetour = p => !retourne(p) && ((p.retour_transfert_id && p.retour_statut!=='Arrivé') || p.statut==='retour_en_cours');
+  const enCours  = p => !retourne(p) && !enRetour(p);
+  const nbEnCours = rows.filter(enCours).length, nbRetour = rows.filter(enRetour).length, nbRetourne = rows.filter(retourne).length;
   const filtre = window._PRETS_FILTRE || 'tous';
-  const tousRows = rows;
-  if(filtre==='retour') rows = rows.filter(enRetour); else if(filtre==='retourne') rows = rows.filter(retourne);
+  if(filtre==='retour') rows = rows.filter(enRetour); else if(filtre==='retourne') rows = rows.filter(retourne); else rows = rows.filter(enCours);
   const puce = (k, ic, lib, n) => `<button class="btn sm${filtre===k?' primary':''}" onclick="window._PRETS_FILTRE='${k}';render()"><i class="ti ${ic}"></i>${lib}${n!=null?` <span style="opacity:.75">(${n})</span>`:''}</button>`;
-  const filtres = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${puce('tous','ti-list',TR('Tous'),tousRows.length)}${puce('retour','ti-truck-return',TR('Retours en cours'),nbRetour)}${puce('retourne','ti-home-check',TR('Retournés'),nbRetourne)}</div>`;
+  const filtres = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${puce('tous','ti-clock-play',TR('En cours'),nbEnCours)}${puce('retour','ti-truck-return',TR('Retours en cours'),nbRetour)}${puce('retourne','ti-home-check',TR('Retournés'),nbRetourne)}</div>`;
   const lignes = rows.map(p=>{
     const arts = pretArticlesOf(p);
     const nom = esc(p.client_nom_actuel || p.distributeur_nom || '—');
