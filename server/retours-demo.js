@@ -75,7 +75,7 @@ module.exports = function monterRetoursDemo(router, deps) {
     if ('nettoyage' in b) out.nettoyage = NETTOYAGES[b.nettoyage] ? b.nettoyage : 'propre';
     if ('fact_forfait_retour' in b) out.fact_forfait_retour = bool(b.fact_forfait_retour) !== false;
     if ('fact_forfait_carton' in b) out.fact_forfait_carton = bool(b.fact_forfait_carton) === true;
-    for (const k of ['commande_id', 'pret_id', 'client_id']) if (k in b) out[k] = parseInt(b[k]) || null;
+    for (const k of ['commande_id', 'pret_id', 'client_id', 'transfert_id']) if (k in b) out[k] = parseInt(b[k]) || null;
     if ('statut' in b && ['brouillon', 'termine', 'envoye', 'devis', 'facture'].includes(b.statut)) out.statut = b.statut;
     return out;
   }
@@ -88,6 +88,15 @@ module.exports = function monterRetoursDemo(router, deps) {
     r.photos = photos.map(p => ({ ...p, url: getPhotoUrl(p.filename, false), url_thumb: getPhotoUrl(p.filename_thumb || p.filename, true) }));
     if (typeof r.pieces === 'string') { try { r.pieces = JSON.parse(r.pieces); } catch (_) { r.pieces = []; } }
     if (typeof r.envois === 'string') { try { r.envois = JSON.parse(r.envois); } catch (_) { r.envois = []; } }
+    // Liens croisés : transfert de retour + prêt (affichés en tête du compte rendu)
+    try {
+      let t = null;
+      if (r.transfert_id) t = await db.get('SELECT id, statut, pret_id FROM transferts_fauteuils WHERE id=$1', [r.transfert_id]);
+      else if (r.pret_id) t = await db.get(`SELECT id, statut, pret_id FROM transferts_fauteuils WHERE pret_id=$1 AND COALESCE(statut,'') <> 'Annulé' ORDER BY id DESC LIMIT 1`, [r.pret_id]);
+      r.lien_transfert_id = t ? t.id : null;
+      r.lien_pret_id = r.pret_id || (t && t.pret_id) || null;
+      if (r.lien_pret_id) { const p = await db.get('SELECT statut, bdc_vf FROM prets WHERE id=$1', [r.lien_pret_id]); r.lien_pret_statut = p ? p.statut : null; r.lien_pret_bdc = p ? p.bdc_vf : null; }
+    } catch (_) {}
     return r;
   }
 
@@ -130,7 +139,16 @@ module.exports = function monterRetoursDemo(router, deps) {
       if (req.query.commande_id) cmd = await db.get(`SELECT cmd.id, cmd.modele, cmd.num_serie, cmd.client_id, cmd.distributeur_nom, cmd.demo_suivi_resultat,
           c.nom AS client_nom, c.email AS client_email FROM commandes cmd LEFT JOIN clients c ON c.id=cmd.client_id WHERE cmd.id=$1`, [req.query.commande_id]);
       if (req.query.pret_id) pret = await db.get(`SELECT p.*, c.nom AS client_nom, c.email AS client_email FROM prets p LEFT JOIN clients c ON c.id=p.client_id WHERE p.id=$1`, [req.query.pret_id]);
-      const serie = String(req.query.serie || '').trim();
+      // Transfert de retour (DSV…) : transporteur, suivi, date d'arrivée, prêt lié, n° de série
+      let tr = null;
+      if (req.query.transfert_id) {
+        try {
+          tr = await db.get(`SELECT t.*, f.serie AS f_serie, f.modele AS f_modele, LEFT(t.date_arrivee::text,10) AS arrivee
+            FROM transferts_fauteuils t LEFT JOIN fauteuils f ON f.id=t.fauteuil_id WHERE t.id=$1`, [req.query.transfert_id]);
+        } catch (_) { tr = null; }
+        if (tr && tr.pret_id && !pret) pret = await db.get(`SELECT p.*, c.nom AS client_nom, c.email AS client_email FROM prets p LEFT JOIN clients c ON c.id=p.client_id WHERE p.id=$1`, [tr.pret_id]);
+      }
+      const serie = String(req.query.serie || (tr && tr.f_serie) || '').trim();
       if (!cmd && serie) cmd = await db.get(`SELECT cmd.id, cmd.modele, cmd.num_serie, cmd.client_id, cmd.distributeur_nom, cmd.demo_suivi_resultat,
           c.nom AS client_nom, c.email AS client_email FROM commandes cmd LEFT JOIN clients c ON c.id=cmd.client_id
           WHERE cmd.modele_demo=TRUE AND UPPER(REPLACE(cmd.num_serie,' ',''))=UPPER(REPLACE($1,' ','')) ORDER BY cmd.id DESC LIMIT 1`, [serie]);
@@ -149,6 +167,20 @@ module.exports = function monterRetoursDemo(router, deps) {
           modele: out.modele || a.designation || pret.designation || null,
           num_serie: out.num_serie || a.num_serie || pret.num_serie || null,
         });
+      }
+      if (tr) {
+        Object.assign(out, {
+          transfert_id: tr.id,
+          transporteur: tr.transporteur || null,
+          num_suivi: tr.num_suivi || tr.reference_transport || null,
+          date_reception: tr.arrivee || null,
+          num_serie: out.num_serie || tr.f_serie || null,
+          modele: out.modele || tr.f_modele || null,
+        });
+        if (!out.client_id && tr.client_depart_id) {
+          const c = await db.get('SELECT id, nom, email FROM clients WHERE id=$1', [tr.client_depart_id]);
+          if (c) Object.assign(out, { client_id: c.id, distributeur_nom: out.distributeur_nom || c.nom, distributeur_email: out.distributeur_email || c.email || null });
+        }
       }
       if (out.num_serie) {
         const prec = await db.all('SELECT id, to_char(date_reception,\'YYYY-MM-DD\') AS date_reception, statut FROM retours_demo WHERE UPPER(REPLACE(num_serie,\' \',\'\'))=UPPER(REPLACE($1,\' \',\'\')) ORDER BY id DESC LIMIT 5', [out.num_serie]);

@@ -5618,7 +5618,7 @@ async function renderTransferts(ttl,c,a){
 // transferts + prêts/essais, pour piloter le parc de démonstration.
 // ══════════════════════════════════════════════════════════════════
 const _SNZ = s => (s||'').toString().toUpperCase().replace(/[^A-Z0-9]/g,'');
-const _PRET_ACTIF = ['signe','en_cours','prolonge','retard'];
+const _PRET_ACTIF = ['signe','en_cours','prolonge','retard','retour_en_cours'];
 let PARC_SHOW_CONCLUES = false;   // (obsolète) — remplacé par les onglets du Parc de démo
 function parcToggleConclues(v){ PARC_SHOW_CONCLUES = !!v; render(); }
 let PARC_TAB = 'demo';            // onglet actif du Parc de démo : 'demo' | 'dispo' | 'hist'
@@ -6389,8 +6389,9 @@ async function trPretMaj(recherche){
       <i class="ti ti-file-certificate" style="font-size:18px;color:${lie?'var(--success)':'var(--accent)'}"></i>
       <div style="flex:1;min-width:180px"><b>${lie?TR('Retour du prêt'):TR('Prêt en cours détecté')}</b> — ${esc(p.client_nom||p.client_nom_actuel||p.distributeur_nom||'')}
         <span style="color:var(--text3)">${p.date_retour_prevue?' · '+TR('retour prévu')+' '+fd(String(p.date_retour_prevue).slice(0,10)):''}${p.statut&&PRET_STATUTS_UI[p.statut]?' · '+PRET_STATUTS_UI[p.statut].l:''}</span>
-        <div style="font-size:12px;color:var(--text3)">${lie?TR('À l’arrivée du fauteuil, le prêt passe « Clôturé » ; la confirmation d’état est partagée.'):TR('Lier ce transfert au prêt pour suivre le retour des deux côtés.')}</div></div>
+        <div style="font-size:12px;color:var(--text3)">${lie?TR('Le prêt est « Retour en cours », puis passe « Retourné » à l’arrivée du fauteuil ; la confirmation d’état est partagée.'):TR('Lier ce transfert au prêt pour suivre le retour des deux côtés.')}</div></div>
       <button class="btn sm" type="button" onclick="modalPretDepuisTransfert(${p.id})"><i class="ti ti-external-link"></i>${TR('Ouvrir le prêt')}</button>
+      ${lie&&p.retour_demo_id?`<button class="btn sm" type="button" onclick="closeModal();setTimeout(()=>rdOuvrir(${p.retour_demo_id}),150)" style="color:#15803d"><i class="ti ti-clipboard-check"></i>${TR('Retour démo')}</button>`:''}
       ${lie?`<button class="btn sm" type="button" onclick="trPretChoisir(0)" title="${TR('Ce transfert ne concerne pas ce prêt')}"><i class="ti ti-unlink"></i>${TR('Délier')}</button>`
            :`<button class="btn sm primary" type="button" onclick="trPretChoisir(${p.id})"><i class="ti ti-link"></i>${TR('Lier')}</button>`}
     </div>`;
@@ -6435,6 +6436,44 @@ async function pretOrganiserRetour(pretId){
   },150);
 }
 window.pretOrganiserRetour = pretOrganiserRetour;
+// Clic sur « Retourné » / « Retour en cours » : le retour passe par le transfert fauteuil.
+//  • pas encore de transfert → transfert de retour pré-rempli (le prêt passe « Retour en cours » à l'enregistrement)
+//  • transfert en cours → on l'ouvre (le prêt passera « Retourné » quand il sera « Arrivé »)
+//  • transfert arrivé → prêt « Retourné » + proposition du compte rendu Retour démo
+async function pretRetourne(pretId){
+  let r; try{ r=await API.get('/prets/'+pretId+'/retour-prefill'); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  if(r.transfert_id && r.transfert_statut==='Arrivé'){
+    try{ if(r.pret_statut!=='cloture') await API.setPretStatut(pretId,'cloture',null); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+    toast(TR('Prêt marqué « Retourné »'),'ti-home-check','var(--success)');
+    if(STATE.view==='prets') render();
+    if(!r.retour_demo_id) setTimeout(()=>proposerRetourDemo({pret_id:pretId, transfert_id:r.transfert_id}),250);
+    return;
+  }
+  if(r.transfert_id) toast(TR('Retour en cours : le prêt passera « Retourné » quand le transfert sera « Arrivé »'),'ti-truck-return','#0891b2');
+  pretOrganiserRetour(pretId);
+}
+window.pretRetourne = pretRetourne;
+// Fauteuil revenu sans transfert (déposé par le distributeur…) : « Retourné » directement
+async function pretRetourneSansTransfert(pretId){
+  if(!confirm(TR('Marquer ce prêt « Retourné » sans transfert de retour ?'))) return;
+  try{ await API.setPretStatut(pretId,'cloture',null); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  try{ closeModal(); }catch(_){}
+  toast(TR('Prêt marqué « Retourné »'),'ti-home-check','var(--success)');
+  if(STATE.view==='prets') render();
+  setTimeout(()=>proposerRetourDemo({pret_id:pretId}),250);
+}
+window.pretRetourneSansTransfert = pretRetourneSansTransfert;
+// À l'arrivée du fauteuil : proposer le compte rendu Retour démo pré-rempli (prêt + transfert liés)
+function proposerRetourDemo(src){
+  showModal(`<div class="modal-header"><i class="ti ti-clipboard-check" style="color:var(--success)"></i><h2>${TR('Fauteuil retourné')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" style="font-size:14px">${TR('Le prêt est maintenant « Retourné ». Créer le compte rendu Retour démo (photos, contrôle carton / mousses, état, pièces) ?')}
+      <div style="font-size:12.5px;color:var(--text3);margin-top:6px">${TR('Distributeur, fauteuil, transporteur, n° de suivi et date d’arrivée sont repris du prêt et du transfert ; les trois restent liés.')}</div></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">${TR('Plus tard')}</button>
+      <button class="btn primary" onclick="closeModal();setTimeout(()=>rdNouveau(${esc(JSON.stringify(src))}),150)"><i class="ti ti-clipboard-plus"></i>${TR('Créer le retour démo')}</button></div>`);
+}
+window.proposerRetourDemo = proposerRetourDemo;
+function pretCreerRetourDemo(pretId, transfertId){ rdNouveau({pret_id:pretId, transfert_id:transfertId||null}); }
+window.pretCreerRetourDemo = pretCreerRetourDemo;
 
 // ── Import des PDF DSV (bon de transport + étiquette) ──────────────
 async function _chargerPdfJs(){
@@ -6626,6 +6665,7 @@ async function saveTransfert(id, prevenir){
     toast(id?t('msg_inter_maj'):t('msg_inter_cree'),'ti-arrows-exchange');
     closeModal(); if(STATE.view==='transferts'||STATE.view==='prets') render();
     if(prevenir && tid) setTimeout(()=>modalMailTransfert(tid),200);
+    else if(r && r.vient_d_arriver && r.pret_id && !r.retour_demo_id) setTimeout(()=>proposerRetourDemo({pret_id:r.pret_id, transfert_id:tid}),250);
   }catch(e){alert(e.message);}
 }
 
@@ -10087,7 +10127,8 @@ const PRET_STATUTS_UI = {
   en_cours: {l:'En cours', c:'#0d9488',ic:'ti-clock-play'},
   retard:   {l:'En retard',c:'#dc2626',ic:'ti-alert-triangle'},
   prolonge: {l:'Prolongé', c:'#d97706',ic:'ti-calendar-plus'},
-  cloture:  {l:'Clôturé',  c:'#374151',ic:'ti-circle-check'},
+  retour_en_cours:{l:'Retour en cours',c:'#0891b2',ic:'ti-truck-return'},
+  cloture:  {l:'Retourné', c:'#15803d',ic:'ti-home-check'},   // clé interne 'cloture' (anciens « Clôturé »)
   rachete:  {l:'Racheté',  c:'#7c3aed',ic:'ti-cash'}
 };
 const PRET_FORMULES = { essai_court:'Essai court (15–30 j)', long_terme:'Prêt long terme (≥ 3 mois)' };
@@ -10115,6 +10156,9 @@ async function setPretStatutInline(id, statut){
     } else if(statut==='signe'){
       modalPretSigneMail(id);   // saisie de la date de signature
       return;
+    } else if(statut==='cloture' || statut==='retour_en_cours'){
+      pretRetourne(id);         // ouvre le transfert de retour (pré-rempli) ; « Retourné » à l'arrivée
+      return;
     } else {
       await API.setPretStatut(id, statut, null);
     }
@@ -10131,8 +10175,8 @@ async function renderPrets(ttl,c,a){
   if(!rows.length){ c.innerHTML=`<div class="empty"><i class="ti ti-file-certificate"></i>${TR('Aucun bon de prêt pour le moment.')}<br><span style="font-size:13px;color:var(--text3)">${TR('Créez-en un depuis une fiche distributeur ou avec « Nouveau bon de prêt ».')}</span></div>`; return; }
   const fdate = d => d ? fd((''+d).slice(0,10)) : '—';
   // Retour du fauteuil (transfert lié) : filtre « Retours en cours » / « Retournés »
-  const enRetour = p => p.retour_transfert_id && p.retour_statut!=='Arrivé';
-  const retourne = p => p.retour_transfert_id && p.retour_statut==='Arrivé';
+  const enRetour = p => (p.retour_transfert_id && p.retour_statut!=='Arrivé') || p.statut==='retour_en_cours';
+  const retourne = p => (p.retour_transfert_id && p.retour_statut==='Arrivé') || p.statut==='cloture';
   const nbRetour = rows.filter(enRetour).length, nbRetourne = rows.filter(retourne).length;
   const filtre = window._PRETS_FILTRE || 'tous';
   const tousRows = rows;
@@ -10163,6 +10207,7 @@ async function renderPrets(ttl,c,a){
       <td class="p-act"><div class="p-btns">
         <button class="btn sm" title="Aperçu" onclick="apercuPret(${p.id})"><i class="ti ti-eye"></i></button>
         <button class="btn sm" title="PDF" onclick="exportPretPDF(${p.id})"><i class="ti ti-file-type-pdf"></i></button>
+        ${p.retour_demo_id?`<button class="btn sm" title="${TR('Compte rendu Retour démo')}" onclick="rdOuvrir(${p.retour_demo_id})" style="color:#15803d"><i class="ti ti-clipboard-check"></i></button>`:''}
         ${(!p.retour_transfert_id && ['signe','en_cours','retard','prolonge','envoye'].includes(p.statut))?`<button class="btn sm" title="${TR('Organiser le retour du fauteuil (transfert / DSV)')}" onclick="pretOrganiserRetour(${p.id})" style="color:#0d9488"><i class="ti ti-truck-return"></i></button>`:''}
         ${p.nb_docs?`<button class="btn sm" title="${TR('Document(s) signé(s) reçu(s)')}" onclick="modalDocsSignes('pret',${p.id},'${esc(String(p.distributeur_nom||'')).replace(/'/g,'&#39;')}')" style="color:#16a34a"><i class="ti ti-paperclip"></i>${p.nb_docs>1?p.nb_docs:''}</button>`:''}
         <button class="btn sm" title="Lien de signature (test, sans e-mail)" onclick="montrerLienSignature(location.origin+'/pret/'+'${p.token_signature||''}')"><i class="ti ti-link"></i></button>
@@ -10367,12 +10412,19 @@ async function pretRetourZone(id, statut){
       <i class="ti ${arrive?'ti-home-check':'ti-truck-return'}" style="font-size:19px;color:${arrive?'var(--success)':'#0d9488'}"></i>
       <div style="flex:1;min-width:180px"><b>${arrive?TR('Fauteuil retourné'):TR('Retour en cours')}</b> — ${esc(r.retour_statut||'')}
         <div style="font-size:12px;color:var(--text3)">${[r.retour_date_depart?TR('Enlèvement')+' '+fdt(r.retour_date_depart)+(r.retour_creneau?' ('+esc(r.retour_creneau)+')':''):'', arrive&&r.retour_date_arrivee?TR('Arrivé le')+' '+fdt(r.retour_date_arrivee):'', r.retour_reference?esc((r.retour_transporteur||'')+' '+r.retour_reference):'', r.retour_num_suivi?TR('Suivi')+' '+esc(r.retour_num_suivi):''].filter(Boolean).join(' · ')||TR('Transfert créé, enlèvement à planifier')}</div></div>
-      <button class="btn sm" type="button" onclick="closeModal();setTimeout(()=>modalTransfert(${r.retour_transfert_id}),150)"><i class="ti ti-arrows-exchange"></i>${TR('Ouvrir le transfert')}</button></div>`;
+      <button class="btn sm" type="button" onclick="closeModal();setTimeout(()=>modalTransfert(${r.retour_transfert_id}),150)"><i class="ti ti-arrows-exchange"></i>${TR('Ouvrir le transfert')}</button>
+      ${r.retour_demo_id?`<button class="btn sm" type="button" style="color:#15803d" onclick="closeModal();setTimeout(()=>rdOuvrir(${r.retour_demo_id}),150)"><i class="ti ti-clipboard-check"></i>${TR('Retour démo')}</button>`
+        :arrive?`<button class="btn sm" type="button" style="color:#15803d" onclick="closeModal();setTimeout(()=>pretCreerRetourDemo(${id},${r.retour_transfert_id}),150)"><i class="ti ti-clipboard-plus"></i>${TR('Créer le retour démo')}</button>`:''}</div>`;
   } else if(!['cloture','rachete','brouillon'].includes(statut)){
     z.innerHTML=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;border:1px dashed #9ED9D1;border-radius:10px;padding:8px 12px;font-size:13px">
       <i class="ti ti-truck-return" style="font-size:19px;color:#0d9488"></i>
-      <div style="flex:1;min-width:180px"><b>${TR('Retour du fauteuil')}</b><div style="font-size:12px;color:var(--text3)">${TR('Crée le transfert (fauteuil, distributeur, arrivée SAV Lagord pré-remplis) : déposez-y les PDF DSV. Le prêt affichera « Retour en cours », puis passera « Clôturé » à l’arrivée.')}</div></div>
-      <button class="btn sm" type="button" style="color:#0d9488;border-color:#9ED9D1" onclick="pretOrganiserRetour(${id})"><i class="ti ti-truck-return"></i>${TR('Organiser le retour')}</button></div>`;
+      <div style="flex:1;min-width:180px"><b>${TR('Retour du fauteuil')}</b><div style="font-size:12px;color:var(--text3)">${TR('Crée le transfert (fauteuil, distributeur, arrivée SAV Lagord pré-remplis) : déposez-y les PDF DSV. Le prêt passe « Retour en cours », puis « Retourné » à l’arrivée (le compte rendu Retour démo vous est alors proposé).')}</div></div>
+      <button class="btn sm" type="button" style="color:#0d9488;border-color:#9ED9D1" onclick="pretOrganiserRetour(${id})"><i class="ti ti-truck-return"></i>${TR('Organiser le retour')}</button>
+      <button class="btn sm" type="button" title="${TR('Le fauteuil est déjà revenu sans transfert enregistré (déposé par le distributeur…)')}" onclick="pretRetourneSansTransfert(${id})"><i class="ti ti-home-check"></i>${TR('Déjà retourné')}</button></div>`;
+  } else if(statut==='cloture' && r && r.retour_demo_id){
+    z.innerHTML=`<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#EEF7F1;border:0.5px solid #A7D7B8;border-radius:10px;padding:8px 12px;font-size:13px">
+      <i class="ti ti-home-check" style="font-size:19px;color:var(--success)"></i><div style="flex:1"><b>${TR('Fauteuil retourné')}</b></div>
+      <button class="btn sm" type="button" style="color:#15803d" onclick="closeModal();setTimeout(()=>rdOuvrir(${r.retour_demo_id}),150)"><i class="ti ti-clipboard-check"></i>${TR('Retour démo')}</button></div>`;
   } else z.innerHTML='';
 }
 window.pretRetourZone = pretRetourZone;
@@ -10864,7 +10916,7 @@ function menuPretStatut(id){
       <button class="btn" onclick="modalDocsSignes('pret',${id},'')"><i class="ti ti-paperclip"></i> ${TR('Joindre / voir les documents signés')}</button>
       <button class="btn" onclick="pretStatut(${id},'en_cours')">${PRET_STATUTS_UI.en_cours.l}</button>
       <button class="btn" onclick="pretStatut(${id},'prolonge')">${PRET_STATUTS_UI.prolonge.l} (${TR('choisir une date')})</button>
-      <button class="btn success" onclick="pretStatut(${id},'cloture')">${PRET_STATUTS_UI.cloture.l} — ${TR('retour effectué')}</button>
+      <button class="btn success" onclick="closeModal();setTimeout(()=>pretRetourne(${id}),150)"><i class="ti ti-truck-return"></i> ${PRET_STATUTS_UI.cloture.l} — ${TR('organiser / suivre le retour')}</button>
       <button class="btn" onclick="pretStatut(${id},'rachete')">${PRET_STATUTS_UI.rachete.l}</button>
       <button class="btn danger" onclick="pretStatut(${id},'retard')">${PRET_STATUTS_UI.retard.l}</button>
     </div>`);

@@ -101,28 +101,44 @@ async function rdNouveau(src){
   src = src || {};
   let pre = {};
   try{
-    const qs = ['commande_id','pret_id','serie'].filter(k=>src[k]).map(k=>k+'='+encodeURIComponent(src[k])).join('&');
+    const qs = ['commande_id','pret_id','transfert_id','serie'].filter(k=>src[k]).map(k=>k+'='+encodeURIComponent(src[k])).join('&');
     if(qs) pre = await API.get('/demo-retours/prefill?'+qs);
   }catch(e){ toastErr(e); return; }
   if(pre.retours_precedents && pre.retours_precedents.length){
     const enCours = pre.retours_precedents.find(x=>x.statut==='brouillon');
-    if(enCours && confirm(_T('Un compte rendu de retour en brouillon existe déjà pour ce n° de série (')+_fd(enCours.date_reception)+_T('). L’ouvrir plutôt que d’en créer un nouveau ?'))){ rdOuvrir(enCours.id); return; }
+    if(enCours && confirm(_T('Un compte rendu de retour en brouillon existe déjà pour ce n° de série (')+_fd(enCours.date_reception)+_T('). L’ouvrir plutôt que d’en créer un nouveau ?'))){
+      const lien={}; if(pre.pret_id) lien.pret_id=pre.pret_id; if(pre.transfert_id) lien.transfert_id=pre.transfert_id;
+      if(Object.keys(lien).length){ try{ await API.put(`/demo-retours/${enCours.id}`, lien); }catch(_){} }
+      rdOuvrir(enCours.id); return; }
   }
   let marquer = false;
   if(pre.demo_en_cours && pre.commande_id){
     marquer = confirm(_T('Ce fauteuil est encore « en démo » dans le parc.')+'\n'+_T('Le marquer aussi comme revenu chez Éloflex France (disponible) ?'));
   }
   const body = {
-    commande_id: pre.commande_id||null, pret_id: pre.pret_id||null, client_id: pre.client_id||null,
+    commande_id: pre.commande_id||null, pret_id: pre.pret_id||null, client_id: pre.client_id||null, transfert_id: pre.transfert_id||null,
     distributeur_nom: pre.distributeur_nom||'', distributeur_email: pre.distributeur_email||'',
-    modele: pre.modele||'', num_serie: pre.num_serie||'', date_reception: new Date().toISOString().slice(0,10),
-    transporteur: 'DSV', marquer_retour: marquer,
+    modele: pre.modele||'', num_serie: pre.num_serie||'', date_reception: pre.date_reception||new Date().toISOString().slice(0,10),
+    transporteur: pre.transporteur||'DSV', num_suivi: pre.num_suivi||'', marquer_retour: marquer,
   };
   try{
     const r = await API.post('/demo-retours', body);
     if(marquer && STATE.view==='parc-demo') render();
     rdAfficher(r);
   }catch(e){ toastErr(e); }
+}
+
+// Liens croisés : prêt et transfert de retour du fauteuil
+function rdLiens(){
+  const b=[];
+  const st = (typeof PRET_STATUTS_UI!=='undefined' && RD.lien_pret_statut && PRET_STATUTS_UI[RD.lien_pret_statut]) ? ' · '+PRET_STATUTS_UI[RD.lien_pret_statut].l : '';
+  if(RD.lien_pret_id) b.push(`<button class="btn sm" type="button" title="${_T('Ouvrir le bon de prêt')}" onclick="rdAllerVers('pret',${RD.lien_pret_id})"><i class="ti ti-file-certificate"></i>${_T('Prêt')}${_e(RD.lien_pret_bdc?' '+RD.lien_pret_bdc:'')}${_e(st)}</button>`);
+  if(RD.lien_transfert_id) b.push(`<button class="btn sm" type="button" title="${_T('Ouvrir le transfert de retour')}" onclick="rdAllerVers('transfert',${RD.lien_transfert_id})"><i class="ti ti-arrows-exchange"></i>${_T('Transfert')}</button>`);
+  return b.join(' ');
+}
+async function rdAllerVers(quoi, id){
+  await rdFermer();
+  setTimeout(()=>{ if(quoi==='pret') modalPret(id); else modalTransfert(id); },150);
 }
 
 async function rdOuvrir(id){
@@ -146,7 +162,7 @@ async function rdAfficher(r){
   const envois = (RD.envois||[]);
   showModal(`<div class="modal-header"><i class="ti ti-clipboard-check" style="color:var(--accent)"></i>
       <h2>${_T('Retour démo')} — ${_e(_modele(RD.modele))} ${RD.num_serie?`<span class="mono" style="font-weight:500;font-size:13px">${_e(RD.num_serie)}</span>`:''}</h2>
-      <span id="rd-statut-badge">${badgeStatut(RD.statut)}</span> ${devisBadge} ${fact}
+      <span id="rd-statut-badge">${badgeStatut(RD.statut)}</span> ${devisBadge} ${fact} ${rdLiens()}
       <button class="btn sm" onclick="rdFermer()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body" id="rd-body">
       ${sect('ti-wheelchair', _T('Fauteuil & réception'), `
@@ -643,7 +659,7 @@ const rdFacture = id => rdDocumentPL('facture', id);
 const rdDevis = id => rdDocumentPL('devis', id);
 
 Object.assign(window, {
-  renderRetoursDemo, rdFiltrer, rdNouveau, rdOuvrir, rdFermer, rdDirty, rdDistribSaisie, rdChercherSerie,
+  renderRetoursDemo, rdFiltrer, rdNouveau, rdOuvrir, rdFermer, rdAllerVers, rdDirty, rdDistribSaisie, rdChercherSerie,
   rdUpload, rdPhotoSuppr, rdPhotoLegende, rdCtrlChange, rdPieceRecherche, rdPieceChoisir, rdPieceAjouter,
   rdPiecesMaj, rdPieceRetirer, rdRecap, rdEnregistrer, rdSupprimer, rdPdfTelecharger, rdModalEmail, rdEmailMaj,
   rdEmailFermer, rdEmailEnvoyer, rdFacture, rdDevis, rdGenererPdf,

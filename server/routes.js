@@ -2097,7 +2097,7 @@ router.get('/dashboard/resume', async (req, res) => {
     const u = res.locals.user, out = {};
     if (permModule(u, 'prets') !== 'none') {
       out.prets = await db.get(`SELECT
-          COUNT(*) FILTER (WHERE statut IN ('en_cours','retard','prolonge'))::int AS en_cours,
+          COUNT(*) FILTER (WHERE statut IN ('en_cours','retard','prolonge','retour_en_cours'))::int AS en_cours,
           COUNT(*) FILTER (WHERE statut IN ('en_cours','retard','prolonge') AND date_retour_prevue IS NOT NULL AND date_retour_prevue::date < CURRENT_DATE)::int AS retour_depasse,
           COUNT(*) FILTER (WHERE statut IN ('brouillon','envoye'))::int AS a_signer
         FROM prets`).catch(() => null);
@@ -3149,6 +3149,12 @@ router.get('/transferts/:id', async (req, res) => {
       WHERE tr.id=$1
     `, [req.params.id]);
     if (!t) return res.status(404).json({ error: 'Transfert introuvable' });
+    try {
+      const pr = require('./pret-retour');
+      const rd = await pr.retourDemo(db, t.id, t.pret_id);
+      t.retour_demo_id = rd ? rd.id : null;
+      if (t.pret_id) { const p = await db.get('SELECT statut FROM prets WHERE id=$1', [t.pret_id]); t.pret_statut = p ? p.statut : null; }
+    } catch (_) {}
     res.json(t);
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -8530,7 +8536,8 @@ router.post('/carte/rattachements', requireAuth, async (req, res) => {
 // ══════════════════════════════════════════════════════════════════
 // BONS DE PRÊT (offres de prêt / essai de fauteuils aux distributeurs)
 // ══════════════════════════════════════════════════════════════════
-const PRET_STATUTS = ['brouillon','envoye','signe','en_cours','retard','prolonge','cloture','rachete'];
+// 'retour_en_cours' : transfert de retour organisé ; 'cloture' = « Retourné » à l'écran (fauteuil arrivé)
+const PRET_STATUTS = ['brouillon','envoye','signe','en_cours','retard','prolonge','retour_en_cours','cloture','rachete'];
 
 // Mise en page commune des e-mails Éloflex (bandeau bleu, cadre, tableau récapitulatif, signature)
 function _escMail(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
@@ -8737,7 +8744,9 @@ router.get('/prets', requireAuth, async (req, res) => {
               rt.id AS retour_transfert_id, rt.statut AS retour_statut, rt.date_depart AS retour_date_depart,
               rt.date_arrivee AS retour_date_arrivee, rt.transporteur AS retour_transporteur, rt.num_suivi AS retour_num_suivi,
               rt.reference_transport AS retour_reference, rt.creneau_enlevement AS retour_creneau,
-              rt.date_livraison_estimee AS retour_livraison_estimee, rta.nom AS retour_arrivee_nom
+              rt.date_livraison_estimee AS retour_livraison_estimee, rta.nom AS retour_arrivee_nom,
+              (SELECT rd.id FROM retours_demo rd WHERE rd.pret_id = p.id OR (rt.id IS NOT NULL AND rd.transfert_id = rt.id)
+                ORDER BY rd.id DESC LIMIT 1) AS retour_demo_id
        FROM prets p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.cree_par
        LEFT JOIN LATERAL (SELECT * FROM transferts_fauteuils t WHERE t.pret_id = p.id AND COALESCE(t.statut,'') <> 'Annulé'
                           ORDER BY t.id DESC LIMIT 1) rt ON TRUE
@@ -8753,6 +8762,13 @@ router.get('/prets/:id', requireAuth, async (req, res) => {
       `SELECT p.*, c.nom AS client_nom_actuel, c.email AS client_email_actuel, u.nom AS signataire_eloflex
        FROM prets p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.cree_par WHERE p.id=$1`, [req.params.id]);
     if (!p) return res.status(404).json({ error: 'Prêt introuvable' });
+    try {
+      const pr = require('./pret-retour');
+      const t = await db.get(`SELECT id, statut FROM transferts_fauteuils WHERE pret_id=$1 AND COALESCE(statut,'') <> 'Annulé' ORDER BY id DESC LIMIT 1`, [p.id]);
+      p.retour_transfert_id = t ? t.id : null; p.retour_statut = t ? t.statut : null;
+      const rd = await pr.retourDemo(db, t ? t.id : null, p.id);
+      p.retour_demo_id = rd ? rd.id : null;
+    } catch (_) {}
     res.json(p);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

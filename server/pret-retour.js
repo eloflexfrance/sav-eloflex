@@ -6,7 +6,10 @@
 //  • Depuis un prêt : « Organiser le retour » ouvre un transfert pré-rempli (fauteuil, distributeur,
 //    arrivée SAV Lagord) — GET /prets/:id/retour-prefill.
 //  • Depuis un transfert : le prêt candidat est proposé (GET /transferts-retour/candidat).
-//  • Transfert « Arrivé » → le prêt passe « Clôturé ». La confirmation d'état est partagée entre les deux.
+//  • Transfert lié (en préparation, en transit…) → le prêt passe « Retour en cours » ;
+//    transfert « Arrivé » → le prêt passe « Retourné » (clé interne 'cloture'), et l'appli propose
+//    le compte rendu Retour démo pré-rempli (retours_demo.transfert_id + pret_id).
+//    La confirmation d'état est partagée entre le prêt et le transfert.
 // ─────────────────────────────────────────────────────────────────────────────
 let _ok = false;
 async function assurer(db) {
@@ -18,10 +21,15 @@ async function assurer(db) {
     await db.run(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS etat_demande_a TEXT`);
     await db.run(`ALTER TABLE ${t} ADD COLUMN IF NOT EXISTS etat_confirme_at TIMESTAMPTZ`);
   }
+  // Retour démo lié au transfert qui a ramené le fauteuil
+  try {
+    await db.run('ALTER TABLE retours_demo ADD COLUMN IF NOT EXISTS transfert_id INTEGER');
+    await db.run('CREATE INDEX IF NOT EXISTS idx_retours_demo_transfert ON retours_demo(transfert_id)');
+  } catch (_) {}
   _ok = true;
 }
 
-const PRET_FINIS = ['cloture', 'rachete'];
+const PRET_FINIS = ['cloture', 'rachete'];   // 'cloture' = « Retourné » à l'écran
 const normSerie = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 // Prêt en cours correspondant à un fauteuil (n° de série), de préférence chez le distributeur donné
@@ -90,22 +98,47 @@ async function apresEnregistrement(db, tr, body, avant) {
   if (!tr || !tr.id) return tr;
   await assurer(db);
   const b = body || {};
+  const cur = await db.get('SELECT pret_id FROM transferts_fauteuils WHERE id=$1', [tr.id]);
+  const ancienPret = cur && cur.pret_id;
   let pretId;
   if (Object.prototype.hasOwnProperty.call(b, 'pret_id')) pretId = parseInt(b.pret_id, 10) || null;
   else {
-    const cur = await db.get('SELECT pret_id FROM transferts_fauteuils WHERE id=$1', [tr.id]);
-    pretId = cur && cur.pret_id;
+    pretId = ancienPret;
     if (!pretId) { const c = await candidat(db, tr.fauteuil_id, tr.client_depart_id); pretId = c ? c.id : null; }
   }
   await db.run('UPDATE transferts_fauteuils SET pret_id=$2 WHERE id=$1', [tr.id, pretId]);
   tr.pret_id = pretId;
+  // Prêt délié de ce transfert : s'il était « Retour en cours », il redevient « En cours »
+  if (ancienPret && ancienPret !== pretId)
+    await db.run(`UPDATE prets SET statut='en_cours', updated_at=NOW() WHERE id=$1 AND statut='retour_en_cours'`, [ancienPret]);
   if (pretId) {
     await syncEtat(db, tr.id);
-    // Arrivé (transition) → prêt clôturé
-    if (tr.statut === 'Arrivé' && (!avant || avant.statut !== 'Arrivé'))
+    const arrive = tr.statut === 'Arrivé', annule = tr.statut === 'Annulé';
+    if (arrive && (!avant || avant.statut !== 'Arrivé' || ancienPret !== pretId)) {
+      // Arrivé (transition) → prêt « Retourné »
       await db.run(`UPDATE prets SET statut='cloture', updated_at=NOW() WHERE id=$1 AND COALESCE(statut,'') NOT IN ('cloture','rachete')`, [pretId]);
+      tr.vient_d_arriver = true;
+    } else if (annule) {
+      await db.run(`UPDATE prets SET statut='en_cours', updated_at=NOW() WHERE id=$1 AND statut='retour_en_cours'`, [pretId]);
+    } else if (!arrive) {
+      // Transfert de retour en préparation / en transit → « Retour en cours »
+      await db.run(`UPDATE prets SET statut='retour_en_cours', updated_at=NOW() WHERE id=$1 AND COALESCE(statut,'') NOT IN ('cloture','rachete','brouillon','retour_en_cours')`, [pretId]);
+    }
+    const rd = await retourDemo(db, tr.id, pretId);
+    tr.retour_demo_id = rd ? rd.id : null;
+    const p = await db.get('SELECT statut FROM prets WHERE id=$1', [pretId]);
+    tr.pret_statut = p ? p.statut : null;
   }
   return tr;
+}
+
+// Compte rendu Retour démo lié au transfert (ou, à défaut, au prêt)
+async function retourDemo(db, transfertId, pretId) {
+  try {
+    await assurer(db);
+    return await db.get(`SELECT id, statut FROM retours_demo WHERE ($1::int IS NOT NULL AND transfert_id=$1) OR ($2::int IS NOT NULL AND pret_id=$2)
+                          ORDER BY (transfert_id IS NOT DISTINCT FROM $1) DESC, id DESC LIMIT 1`, [transfertId || null, pretId || null]);
+  } catch (_) { return null; }
 }
 
 module.exports = function monter(router, { db }) {
@@ -123,8 +156,11 @@ module.exports = function monter(router, { db }) {
       await assurer(db);
       const p = await db.get(`SELECT p.*, c.nom AS client_nom FROM prets p LEFT JOIN clients c ON c.id=p.client_id WHERE p.id=$1`, [req.params.id]);
       if (!p) return res.status(404).json({ error: 'Prêt introuvable' });
-      const ex = await db.get('SELECT id FROM transferts_fauteuils WHERE pret_id=$1 ORDER BY id DESC LIMIT 1', [p.id]);
-      if (ex) return res.json({ transfert_id: ex.id });
+      const ex = await db.get(`SELECT id, statut FROM transferts_fauteuils WHERE pret_id=$1 AND COALESCE(statut,'') <> 'Annulé' ORDER BY id DESC LIMIT 1`, [p.id]);
+      if (ex) {
+        const rd = await retourDemo(db, ex.id, p.id);
+        return res.json({ transfert_id: ex.id, transfert_statut: ex.statut, pret_statut: p.statut, retour_demo_id: rd ? rd.id : null });
+      }
       let arts = p.articles; if (typeof arts === 'string') { try { arts = JSON.parse(arts); } catch (_) { arts = []; } }
       const series = [...(Array.isArray(arts) ? arts.map(a => a && a.num_serie) : []), p.num_serie].map(s => String(s || '').trim()).filter(Boolean);
       let fauteuil = null;
@@ -135,7 +171,7 @@ module.exports = function monter(router, { db }) {
       }
       const sav = await clientSav(db);
       res.json({
-        pret_id: p.id,
+        pret_id: p.id, pret_statut: p.statut,
         fauteuil, serie: series[0] || '',
         client_depart_id: p.client_id || null, client_depart_nom: p.client_nom || p.distributeur_nom || '',
         client_arrivee_id: sav ? sav.id : null, client_arrivee_nom: sav ? sav.nom : '',
@@ -149,3 +185,4 @@ module.exports.candidat = candidat;
 module.exports.syncEtat = syncEtat;
 module.exports.groupe = groupe;
 module.exports.apresEnregistrement = apresEnregistrement;
+module.exports.retourDemo = retourDemo;
