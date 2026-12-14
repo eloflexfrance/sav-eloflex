@@ -15,8 +15,34 @@ app.set('trust proxy', 1); // Render est derrière un reverse proxy
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: process.env.ALLOWED_ORIGIN || '*' }));
 app.use(rateLimit({ windowMs: 15 * 60 * 1000, max: 500, standardHeaders: true }));
-app.use(express.json({ limit: '50mb' }));
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
+
+// ── Limites anti-force brute / anti-abus sur les routes accessibles sans compte ──
+// Connexion : 20 échecs / 15 min par adresse IP (bureau partagé) (les connexions réussies ne comptent pas)
+const _tropDeTentatives = { error: 'Trop de tentatives de connexion. Réessayez dans 15 minutes.' };
+app.use('/api/auth/login', rateLimit({ windowMs: 15 * 60 * 1000, max: 20, skipSuccessfulRequests: true, standardHeaders: true, message: _tropDeTentatives }));
+// Routes publiques (lien espace distributeur, signature en ligne, création du 1er compte) : 60 requêtes / 15 min par IP
+app.use(['/api/espace/lien', '/api/devis-public', '/api/pret-public', '/api/contrat-public', '/api/auth/setup'],
+  rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, message: { error: 'Trop de requêtes. Réessayez dans quelques minutes.' } }));
+
+// ── Secret des sessions ─────────────────────────────────────────────
+// SESSION_SECRET (variable Render) est prioritaire. S'il manque, un secret aléatoire est créé une fois
+// et conservé en base (table app_secrets, jamais exposée par l'API) : plus de secret par défaut connu.
+let _secretSession = process.env.SESSION_SECRET || null;
+const _secretPret = _secretSession ? Promise.resolve() : (async () => {
+  console.warn('⚠️  SESSION_SECRET absent des variables d\'environnement : secret aléatoire conservé en base.');
+  for (let essai = 0; essai < 30 && !_secretSession; essai++) {
+    try {
+      const { pool } = require('./db');
+      await pool.query('CREATE TABLE IF NOT EXISTS app_secrets (cle TEXT PRIMARY KEY, valeur TEXT NOT NULL)');
+      await pool.query('INSERT INTO app_secrets (cle, valeur) VALUES ($1, $2) ON CONFLICT (cle) DO NOTHING',
+        ['session_secret', require('crypto').randomBytes(48).toString('hex')]);
+      const r = await pool.query("SELECT valeur FROM app_secrets WHERE cle='session_secret'");
+      _secretSession = r.rows[0].valeur;
+      process.env.SESSION_SECRET = _secretSession;   // même secret pour les signatures (mini-cartes des e-mails)
+    } catch (e) { await new Promise(ok => setTimeout(ok, 2000)); }
+  }
+})();
 
 // ── Sessions PostgreSQL persistantes ────────────────────────────────
 // La connexion pool est disponible après init-db, on initialise en lazy
@@ -28,7 +54,7 @@ function getSessionMiddleware() {
     const { pool } = require('./db');
     sessionMiddleware = session({
       store: new PgSession({ pool, tableName: 'user_sessions', pruneSessionInterval: 3600 }),
-      secret: process.env.SESSION_SECRET || 'sav-eloflex-dev-secret-CHANGEZ-EN-PROD',
+      secret: _secretSession,
       name: 'sav.sid',
       resave: false,
       saveUninitialized: false,
@@ -45,7 +71,20 @@ function getSessionMiddleware() {
   }
   return sessionMiddleware;
 }
-app.use((req, res, next) => getSessionMiddleware()(req, res, next));
+app.use((req, res, next) => {
+  if (_secretSession) return getSessionMiddleware()(req, res, next);
+  _secretPret.then(() => _secretSession ? getSessionMiddleware()(req, res, next) : res.status(503).send('Démarrage en cours, réessayez dans un instant.'));
+});
+
+// ── Taille maximale des données envoyées ────────────────────────────
+// 50 Mo pour l'équipe connectée (PDF, photos, mails glissés) ; 15 Mo pour la signature en ligne
+// (PDF signé) ; 1 Mo pour tout le reste des requêtes sans compte (connexion, demande de lien…).
+const _jsonGrand = express.json({ limit: '50mb' }), _jsonMoyen = express.json({ limit: '15mb' }), _jsonPetit = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+  if (req.session && req.session.user && req.session.user.role !== 'distributeur') return _jsonGrand(req, res, next);
+  if (/^\/api\/(devis-public|pret-public|contrat-public|espace\/bon-commande)\//.test(req.path) || req.path === '/api/espace/bon-commande') return _jsonMoyen(req, res, next);
+  return _jsonPetit(req, res, next);
+});
 
 // ── Fichiers statiques (CSS, JS, images — accessibles sans auth) ────
 app.use(express.static(path.join(__dirname, '..', 'public'), { index: false }));

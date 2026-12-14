@@ -21,15 +21,19 @@ router.post('/auth/login', async (req, res) => {
     const ok = await bcrypt.compare(mot_de_passe, user.password_hash);
     if (!ok) return res.status(401).json({ error: 'Email ou mot de passe incorrect' });
     await db.run('UPDATE users SET last_login=NOW() WHERE id=$1', [user.id]);
-    req.session.user = {
-      id: user.id, nom: user.nom, email: user.email, role: user.role,
-      permissions: user.permissions || {}, langue: lgChoisie ? (lgChoisie === 'fr' ? 'fr' : 'en') : (user.langue || 'fr'),
-      pays: user.pays || null
-    };
-    if (lgChoisie) req.session.user.langue_eclates = lgChoisie;
-    req.session.save(err => {
-      if (err) return res.status(500).json({ error: 'Erreur session' });
-      res.json({ ok: true, user: req.session.user });
+    // Nouvel identifiant de session à chaque connexion (un identifiant obtenu avant la connexion ne sert plus à rien)
+    req.session.regenerate(errR => {
+      if (errR) return res.status(500).json({ error: 'Erreur session' });
+      req.session.user = {
+        id: user.id, nom: user.nom, email: user.email, role: user.role,
+        permissions: user.permissions || {}, langue: lgChoisie ? (lgChoisie === 'fr' ? 'fr' : 'en') : (user.langue || 'fr'),
+        pays: user.pays || null, _verif: Date.now()
+      };
+      if (lgChoisie) req.session.user.langue_eclates = lgChoisie;
+      req.session.save(err => {
+        if (err) return res.status(500).json({ error: 'Erreur session' });
+        res.json({ ok: true, user: req.session.user });
+      });
     });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -88,8 +92,24 @@ router.use((req, res, next) => {
       req.session.destroy(() => res.status(401).json({ error: 'Accès résilié', redirect: '/espace?erreur=resilie' }));
     }).catch(() => next());
   }
+  // Compte de l'équipe : revérifié en base au plus toutes les 60 s. Compte désactivé ou supprimé → déconnecté ;
+  // rôle et droits modifiés par un administrateur → appliqués tout de suite (sans attendre la fin de la session de 7 jours).
+  const su = req.session.user;
+  if (su.id && Date.now() - (su._verif || 0) > 60 * 1000) {
+    return db.get('SELECT actif, role, permissions FROM users WHERE id=$1', [su.id]).then(row => {
+      if (!row || !row.actif) return req.session.destroy(() => res.status(401).json({ error: 'Compte désactivé', redirect: '/login' }));
+      su.role = row.role; su.permissions = row.permissions || {}; su._verif = Date.now();
+      next();
+    }).catch(() => next());
+  }
   next();
 });
+// Ferme toutes les sessions ouvertes d'un compte (désactivation, suppression, nouveau mot de passe)
+async function _fermerSessionsUtilisateur(userId, sauf) {
+  try {
+    await db.run(`DELETE FROM user_sessions WHERE (sess->'user'->>'id') = $1 AND sid <> $2`, [String(userId), sauf || '']);
+  } catch (e) { console.error('[sessions] fermeture :', e.message); }
+}
 
 // ── Garde anti-aspiration : volume de lectures / balayage de fiches → suspension + alerte e-mail aux admins ──
 const _secu = require('./securite-acces');
@@ -320,6 +340,7 @@ router.put('/users/:id', adminOnly, async (req, res) => {
     p.push(id);
     const user = await db.run(`UPDATE users SET ${sets.join(',')} WHERE id=$${++idx} RETURNING id, nom, email, role, permissions, langue, actif, pays`, p);
     if (!user) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    if (actif !== undefined && !actif) await _fermerSessionsUtilisateur(id, req.sessionID);
     res.json(user);
   } catch (e) {
     if (e.code === '23505') return res.status(400).json({ error: 'Cet email est déjà utilisé.' });
@@ -334,6 +355,7 @@ router.post('/users/:id/reset-password', adminOnly, async (req, res) => {
     const hash = await bcrypt.hash(mot_de_passe, 12);
     const user = await db.run('UPDATE users SET password_hash=$1 WHERE id=$2 RETURNING nom, email', [hash, req.params.id]);
     if (!user) return res.status(404).json({ error: 'Utilisateur introuvable.' });
+    await _fermerSessionsUtilisateur(req.params.id, req.sessionID);   // ses autres sessions sont fermées
     res.json({ ok: true, message: `Mot de passe mis à jour pour ${user.nom}.` });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -343,6 +365,7 @@ router.delete('/users/:id', adminOnly, async (req, res) => {
     const id = parseInt(req.params.id);
     if (id === res.locals.user.id) return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte.' });
     await db.run('DELETE FROM users WHERE id=$1', [id]);
+    await _fermerSessionsUtilisateur(id);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
