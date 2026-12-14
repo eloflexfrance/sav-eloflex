@@ -1074,7 +1074,47 @@ async function getPaiementFacturePennylane(numero) {
   return { found: true, id: inv.id, statut, deadline, remaining, raw: { is_paid: inv.is_paid, status: inv.status, remaining } };
 }
 
+
+// ── Facture Pennylane retrouvée par son numéro (pour la lier à un retour démo…) ──
+async function factureParNumeroPennylane(numero) {
+  if (!numero) return { found: false };
+  if (!(process.env.PENNYLANE_API_KEY || process.env.PENNYLANE_TOKEN)) return { configured: false, found: false };
+  const api = plApi();
+  const n = _norm(numero).replace(/[-\/.]/g, '');
+  const num = d => _norm(d.invoice_number || d.number || d.label).replace(/[-\/.]/g, '');
+  const exact = d => num(d) === n;
+  const proche = d => { const dn = num(d); return n.length >= 6 && dn && (dn.startsWith(n) || dn.endsWith(n)); };
+  let inv = null;
+  try {
+    const { data } = await api.get('/customer_invoices', {
+      params: { filter: JSON.stringify([{ field: 'invoice_number', operator: 'eq', value: numero }]), limit: 5 } });
+    const items = data.items || data.customer_invoices || [];
+    inv = items.find(exact) || items.find(proche) || null;
+  } catch (_) {}
+  if (!inv) {
+    try {
+      const pages = await fetchAllPages(api, '/customer_invoices', {}, 100, 6);   // ~600 plus récentes
+      inv = pages.find(exact) || pages.find(proche) || null;
+    } catch (_) {}
+  }
+  if (!inv) return { configured: true, found: false };
+  let distributeur = (inv.customer && (inv.customer.name || inv.customer.company_name || inv.customer.label)) || inv.customer_name || null;
+  if (!distributeur && inv.customer) { try { distributeur = await resolvePennylaneCustomerName(api, inv.customer); } catch (_) {} }
+  const ttc = _plNum(inv.currency_amount != null ? inv.currency_amount : (inv.amount != null ? inv.amount : inv.total_amount));
+  const ht = _plNum(inv.currency_amount_before_tax != null ? inv.currency_amount_before_tax : inv.amount_before_tax);
+  const remaining = _plNum(inv.remaining_amount != null ? inv.remaining_amount : inv.remaining_amount_with_tax);
+  const paye = inv.is_paid === true || inv.paid === true || /paid|pay[ée]/i.test(String(inv.payment_status || inv.status || '')) || (remaining != null && remaining <= 0.009);
+  return {
+    configured: true, found: true, id: String(inv.id),
+    numero: inv.invoice_number || inv.number || inv.label || numero,
+    date: String(inv.date || inv.issue_date || inv.emitted_at || '').slice(0, 10) || null,
+    montant_ttc: ttc, montant_ht: ht, distributeur: typeof distributeur === 'string' && distributeur ? distributeur : null,
+    paye: !!paye, brouillon: inv.draft === true || /draft/i.test(String(inv.status || '')),
+  };
+}
+
 module.exports = {
+  factureParNumeroPennylane,
   checkStatus,
   setQuoteStatusPennylane,
   getPaiementFacturePennylane,

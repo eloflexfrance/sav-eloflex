@@ -68,7 +68,7 @@ async function renderRetoursDemo(ttl,c,a){
     ${RD_LISTE.length ? `<div class="table-wrap"><table class="t" id="rd-table">
       <thead><tr><th></th><th>${_T('Réception')}</th><th>${_T('Fauteuil')}</th><th>${_T('Distributeur')}</th><th>${_T('Carton / mousses')}</th><th>${_T('État')}</th><th>${_T('Photos')}</th><th style="text-align:right">${_T('À facturer HT')}</th><th>${_T('Statut')}</th><th></th></tr></thead>
       <tbody>${RD_LISTE.map(r=>{
-        const k = [r.modele,r.num_serie,r.client_nom_actuel,r.distributeur_nom,r.etat_general,r.pl_invoice_num,r.pl_quote_num].join(' ').toLowerCase();
+        const k = [r.modele,r.num_serie,r.client_nom_actuel,r.distributeur_nom,r.etat_general,r.pl_invoice_num,r.pl_quote_num,JSON.stringify(r.factures||'')].join(' ').toLowerCase();
         const cm = (r.carton_origine===false||r.mousses_presentes===false)
           ? `<span style="color:var(--warning)"><i class="ti ti-alert-triangle"></i> ${r.carton_origine===false?_T('carton non d’origine'):''}${r.carton_origine===false&&r.mousses_presentes===false?' · ':''}${r.mousses_presentes===false?_T('mousses absentes'):''}</span>`
           : (r.carton_origine===true ? `<span style="color:var(--success)"><i class="ti ti-check"></i> ${_T('OK')}</span>` : '—');
@@ -81,7 +81,7 @@ async function renderRetoursDemo(ttl,c,a){
           <td style="font-size:13px">${_e(r.etat_general||'—')}</td>
           <td style="white-space:nowrap;font-size:13px"><i class="ti ti-camera"></i> ${r.nb_photos||0}${r.nb_anomalies?` <span style="color:var(--danger)" title="${_T('Anomalies')}"><i class="ti ti-alert-triangle"></i>${r.nb_anomalies}</span>`:''}</td>
           <td style="text-align:right;font-weight:600;white-space:nowrap">${eur(r.total_facture)}${n2(r.total_pieces_offertes)>0?`<div style="font-size:11px;color:#059669;font-weight:400">${_T('offert')} ${eur(r.total_pieces_offertes)}</div>`:''}</td>
-          <td>${badgeStatut(r.statut)}${r.pl_quote_num?`<div style="font-size:11px;color:var(--text3)">${_T('Devis')} ${_e(r.pl_quote_num)}</div>`:''}${r.pl_invoice_num?`<div style="font-size:11px;color:var(--text3)">${_T('Facture')} ${_e(r.pl_invoice_num)}</div>`:''}</td>
+          <td>${badgeStatut(r.statut)}${r.pl_quote_num?`<div style="font-size:11px;color:var(--text3)">${_T('Devis')} ${_e(r.pl_quote_num)}</div>`:''}${(()=>{ let f=r.factures; if(typeof f==='string'){try{f=JSON.parse(f)}catch(_){f=[]}} const n=[...new Set([r.pl_invoice_num,...(Array.isArray(f)?f.map(x=>x.numero):[])].filter(Boolean))]; return n.length?`<div style="font-size:11px;color:var(--text3)">${n.length>1?_T('Factures'):_T('Facture')} ${_e(n.join(', '))}</div>`:''; })()}</td>
           <td style="white-space:nowrap" onclick="event.stopPropagation()">
             <button class="btn sm" title="${_T('Télécharger le PDF')}" onclick="rdPdfTelecharger(${r.id})"><i class="ti ti-file-type-pdf"></i></button>
             <button class="btn sm" title="${_T('Envoyer par e-mail')}" onclick="rdModalEmail(${r.id})"><i class="ti ti-send"></i></button>
@@ -128,6 +128,68 @@ async function rdNouveau(src){
   }catch(e){ toastErr(e); }
 }
 
+// ── Factures liées (faites dans Pennylane ou ailleurs) ──
+function rdFacturesHtml(sugg){
+  const L = (RD && RD.factures) || [];
+  const ligne = f => {
+    const etat = f.manuel ? `<span class="badge" style="background:#6b728018;color:#4b5563">${_T('saisie manuelle')}</span>`
+      : f.brouillon ? `<span class="badge" style="background:#d9770618;color:#b45309">${_T('brouillon')}</span>`
+      : f.paye ? `<span class="badge" style="background:#16a34a18;color:#15803d"><i class="ti ti-check" style="font-size:12px"></i> ${_T('payée')}</span>`
+      : `<span class="badge" style="background:#2563eb18;color:#1d4ed8">${_T('en attente de paiement')}</span>`;
+    const num = f.pl_id ? `<a href="${_e(urlPennylane('customer_invoice', f.pl_id))}" target="_blank" rel="noopener" style="font-weight:700;color:#7c3aed;text-decoration:none"><i class="ti ti-external-link" style="font-size:12px"></i> ${_e(f.numero)}</a>` : `<b>${_e(f.numero)}</b>`;
+    return `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:7px 10px;border:0.5px solid var(--border-s,var(--border));border-radius:9px;margin-bottom:6px;font-size:13px">
+      <i class="ti ti-file-invoice" style="font-size:17px;color:#7c3aed"></i>${num}
+      <span style="color:var(--text3)">${[f.date?_fd(f.date):'', f.distributeur||'', f.montant_ttc!=null?eur(f.montant_ttc)+' TTC':(f.montant_ht!=null?eur(f.montant_ht)+' HT':'')].filter(Boolean).map(_e).join(' · ')}</span>
+      ${etat}<span style="flex:1"></span>
+      <button class="btn sm" type="button" title="${_T('Retirer le lien (la facture n’est pas supprimée)')}" onclick="rdFactureRetirer('${_e(String(f.numero).replace(/'/g,''))}')"><i class="ti ti-unlink"></i></button></div>`;
+  };
+  const s = sugg ? (sugg.factures && sugg.factures.length
+      ? `<div style="font-size:12px;color:var(--text3);margin:8px 0 4px">${_T('Factures Pennylane récentes de ce distributeur')} :</div>`+sugg.factures.map(f=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;padding:4px 0">
+          <span style="font-weight:600">${_e(f.numero)}</span><span style="color:var(--text3)">${[f.date?_fd(f.date):'', f.montant_ttc!=null?eur(f.montant_ttc)+' TTC':'', f.num_serie?_T('série')+' '+f.num_serie:''].filter(Boolean).map(_e).join(' · ')}</span>
+          ${f.meme_serie?`<span class="badge" style="background:#16a34a18;color:#15803d">${_T('même n° de série')}</span>`:''}<span style="flex:1"></span>
+          ${f.deja_liee?`<span style="color:var(--text3)">${_T('déjà liée')}</span>`:`<button class="btn sm" type="button" onclick="rdFactureLier('${_e(String(f.numero).replace(/'/g,''))}')"><i class="ti ti-link"></i>${_T('Lier')}</button>`}</div>`).join('')
+      : `<div style="font-size:12px;color:var(--text3);margin-top:8px">${sugg.configured===false?_T('Pennylane non configuré.'):_T('Aucune facture Pennylane trouvée pour ce distributeur.')+(sugg.reason?' ('+_e(sugg.reason)+')':'')}</div>`) : '';
+  return `${L.length?L.map(ligne).join(''):`<div style="font-size:12.5px;color:var(--text3);margin-bottom:8px">${_T('Aucune facture liée. Indiquez le n° d’une facture faite dans Pennylane (ex. F-2026-11-131) : elle est retrouvée et liée à ce retour.')}</div>`}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      <input class="form-input mono" id="rd-fact-num" placeholder="F-2026-11-131" style="max-width:200px" onkeydown="if(event.key==='Enter'){event.preventDefault();rdFactureLier()}">
+      <button class="btn sm primary" type="button" onclick="rdFactureLier()"><i class="ti ti-link"></i>${_T('Lier la facture')}</button>
+      <button class="btn sm" type="button" onclick="rdFacturesSuggerer()"><i class="ti ti-search"></i>${_T('Chercher dans Pennylane')}</button>
+    </div>${s}`;
+}
+function rdFacturesMaj(r, sugg){
+  if(r){ RD.factures=r.factures||[]; RD.pl_invoice_id=r.pl_invoice_id; RD.pl_invoice_num=r.pl_invoice_num; RD.statut=r.statut; }
+  const z=$('rd-factures'); if(z) z.innerHTML=rdFacturesHtml(sugg);
+  const b=$('rd-statut-badge'); if(b) b.innerHTML=badgeStatut(RD.statut);
+  const fb=$('rd-fact-badge'); if(fb) fb.innerHTML = RD.pl_invoice_id||RD.pl_invoice_num ? `<a href="${_e(RD.pl_invoice_id?urlPennylane('customer_invoice', RD.pl_invoice_id):'#')}" target="_blank" rel="noopener" class="badge" style="background:#7c3aed18;color:#7c3aed;border:0.5px solid #7c3aed55;text-decoration:none"><i class="ti ti-external-link" style="font-size:12px"></i> ${_T('Facture')} ${_e(RD.pl_invoice_num||RD.pl_invoice_id)}${(RD.factures||[]).length>1?' +'+((RD.factures||[]).length-1):''}</a>` : '';
+}
+async function rdFactureLier(numero){
+  if(!RD || !RD.id) return;
+  numero = String(numero || ($('rd-fact-num')||{}).value || '').trim();
+  if(!numero){ toast(_T('Indiquez le n° de la facture'),'ti-alert-circle','var(--warning)'); return; }
+  toast(_T('Recherche de la facture dans Pennylane…'),'ti-loader-2');
+  try{
+    let r = await API.post(`/demo-retours/${RD.id}/factures`, {numero});
+    if(r.introuvable){
+      if(!confirm((r.configured?_T('Facture « ')+numero+_T(' » introuvable dans Pennylane.'):_T('Pennylane non configuré.'))+'\n'+_T('La lier quand même (saisie manuelle, sans lien Pennylane) ?'))) return;
+      r = await API.post(`/demo-retours/${RD.id}/factures`, {numero, manuel:true});
+    }
+    rdFacturesMaj(r.retour);
+    toast(_T('Facture liée')+' : '+(r.facture&&r.facture.numero||numero),'ti-link','var(--success)');
+    if(STATE.view==='retours-demo') render();
+  }catch(e){ toastErr(e); }
+}
+async function rdFactureRetirer(numero){
+  if(!RD || !confirm(_T('Retirer le lien avec la facture ')+numero+' ?\n'+_T('(La facture elle-même n’est pas supprimée.)'))) return;
+  try{ const r = await API.post(`/demo-retours/${RD.id}/factures/retirer`, {numero}); rdFacturesMaj(r.retour); if(STATE.view==='retours-demo') render(); }
+  catch(e){ toastErr(e); }
+}
+async function rdFacturesSuggerer(){
+  if(!RD || !RD.id) return;
+  const z=$('rd-factures'); if(z) z.insertAdjacentHTML('beforeend',`<div id="rd-fact-wait" style="font-size:12px;color:var(--text3);margin-top:8px"><i class="ti ti-loader-2"></i> ${_T('Recherche dans Pennylane…')}</div>`);
+  try{ const sg = await API.get(`/demo-retours/${RD.id}/factures-suggestions`); rdFacturesMaj(null, sg); }
+  catch(e){ const w=$('rd-fact-wait'); if(w) w.remove(); toastErr(e); }
+}
+
 // Liens croisés : prêt et transfert de retour du fauteuil
 function rdLiens(){
   const b=[];
@@ -162,7 +224,7 @@ async function rdAfficher(r){
   const envois = (RD.envois||[]);
   showModal(`<div class="modal-header"><i class="ti ti-clipboard-check" style="color:var(--accent)"></i>
       <h2>${_T('Retour démo')} — ${_e(_modele(RD.modele))} ${RD.num_serie?`<span class="mono" style="font-weight:500;font-size:13px">${_e(RD.num_serie)}</span>`:''}</h2>
-      <span id="rd-statut-badge">${badgeStatut(RD.statut)}</span> ${devisBadge} ${fact} ${rdLiens()}
+      <span id="rd-statut-badge">${badgeStatut(RD.statut)}</span> ${devisBadge} <span id="rd-fact-badge">${fact}</span> ${rdLiens()}
       <button class="btn sm" onclick="rdFermer()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body" id="rd-body">
       ${sect('ti-wheelchair', _T('Fauteuil & réception'), `
@@ -197,6 +259,7 @@ async function rdAfficher(r){
         <button class="btn sm" type="button" onclick="rdPieceAjouter({})" style="margin-top:6px"><i class="ti ti-plus"></i>${_T('Ligne libre')}</button>
         <div style="font-size:12px;color:var(--text3);margin-top:6px">${_T('Prix unitaires = prix de vente distributeur HT du catalogue (modifiables). « Offerte » = remplacement à la charge d’Éloflex (non facturé).')}</div>`)}
       ${sect('ti-receipt', _T('Récapitulatif à facturer'), `<div id="rd-recap"></div>`)}
+      ${sect('ti-file-invoice', _T('Factures liées'), `<div id="rd-factures">${rdFacturesHtml()}</div>`)}
       ${sect('ti-message', _T('Commentaire libre'), `<textarea class="form-input" id="rd-comment" rows="3" placeholder="${_T('Observations du réceptionneur…')}" oninput="rdDirty()">${_e(RD.commentaire||'')}</textarea>`)}
       ${envois.length?`<div style="font-size:12.5px;color:var(--text2);background:var(--bg);border-radius:8px;padding:8px 12px"><b><i class="ti ti-history"></i> ${_T('Envois')} :</b><br>${envois.slice(-5).reverse().map(x=>_fd((x.date||'').slice(0,10))+' '+String(x.date||'').slice(11,16)+(x.par?' · '+_e(x.par):'')+' — '+_e((x.destinataires||[]).join(', '))).join('<br>')}</div>`:''}
     </div>
@@ -659,7 +722,7 @@ const rdFacture = id => rdDocumentPL('facture', id);
 const rdDevis = id => rdDocumentPL('devis', id);
 
 Object.assign(window, {
-  renderRetoursDemo, rdFiltrer, rdNouveau, rdOuvrir, rdFermer, rdAllerVers, rdDirty, rdDistribSaisie, rdChercherSerie,
+  renderRetoursDemo, rdFiltrer, rdNouveau, rdOuvrir, rdFermer, rdAllerVers, rdFactureLier, rdFactureRetirer, rdFacturesSuggerer, rdDirty, rdDistribSaisie, rdChercherSerie,
   rdUpload, rdPhotoSuppr, rdPhotoLegende, rdCtrlChange, rdPieceRecherche, rdPieceChoisir, rdPieceAjouter,
   rdPiecesMaj, rdPieceRetirer, rdRecap, rdEnregistrer, rdSupprimer, rdPdfTelecharger, rdModalEmail, rdEmailMaj,
   rdEmailFermer, rdEmailEnvoyer, rdFacture, rdDevis, rdGenererPdf,

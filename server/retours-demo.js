@@ -21,6 +21,24 @@ const emailOk = v => /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(v || '').tri
 module.exports = function monterRetoursDemo(router, deps) {
   const { db, upload, savePhoto, getPhotoUrl, deleteFiles, sendBrevoMail, signatureSav } = deps;
 
+  // Factures liées au retour (faites dans Pennylane ou ailleurs) : [{numero, pl_id, date, montant_ttc, montant_ht, distributeur, paye, manuel, lie_le, par}]
+  let _factOk = false;
+  async function assurerFactures() {
+    if (_factOk) return;
+    await db.run(`ALTER TABLE retours_demo ADD COLUMN IF NOT EXISTS factures JSONB DEFAULT '[]'::jsonb`);
+    _factOk = true;
+  }
+  assurerFactures().catch(e => console.error('[retours-demo] factures :', e.message));
+  const _nf = v => String(v || '').toUpperCase().replace(/[\s\-\/.]/g, '');
+  const _listeFactures = r => { let f = r && r.factures; if (typeof f === 'string') { try { f = JSON.parse(f); } catch (_) { f = []; } } return Array.isArray(f) ? f : []; };
+  async function majFactures(id, liste) {
+    const premiere = liste.find(f => f.pl_id) || liste[0] || null;
+    await db.run(`UPDATE retours_demo SET factures=$1::jsonb,
+        pl_invoice_id = COALESCE(pl_invoice_id, $2), pl_invoice_num = COALESCE(pl_invoice_num, $3),
+        statut = CASE WHEN $4::boolean AND statut <> 'facture' THEN 'facture' ELSE statut END, updated_at=NOW() WHERE id=$5`,
+      [JSON.stringify(liste), premiere && premiere.pl_id ? String(premiere.pl_id) : null, premiere ? premiere.numero : null, liste.length > 0, id]);
+  }
+
   async function tarifs() {
     const rows = await db.all("SELECT cle, valeur FROM parametres WHERE cle LIKE 'retour_demo_%'");
     const p = {}; rows.forEach(r => { p[r.cle] = r.valeur; });
@@ -88,6 +106,7 @@ module.exports = function monterRetoursDemo(router, deps) {
     r.photos = photos.map(p => ({ ...p, url: getPhotoUrl(p.filename, false), url_thumb: getPhotoUrl(p.filename_thumb || p.filename, true) }));
     if (typeof r.pieces === 'string') { try { r.pieces = JSON.parse(r.pieces); } catch (_) { r.pieces = []; } }
     if (typeof r.envois === 'string') { try { r.envois = JSON.parse(r.envois); } catch (_) { r.envois = []; } }
+    r.factures = _listeFactures(r);
     // Liens croisés : transfert de retour + prêt (affichés en tête du compte rendu)
     try {
       let t = null;
@@ -195,7 +214,7 @@ module.exports = function monterRetoursDemo(router, deps) {
     try {
       const rows = await db.all(`SELECT rd.id, rd.commande_id, rd.pret_id, rd.client_id, rd.distributeur_nom, rd.distributeur_email, rd.modele, rd.num_serie,
           to_char(rd.date_reception,'YYYY-MM-DD') AS date_reception, rd.transporteur, rd.carton_origine, rd.mousses_presentes, rd.etat_general, rd.nettoyage, rd.statut,
-          rd.total_facture, rd.total_pieces_offertes, rd.pl_invoice_id, rd.pl_invoice_num, rd.pl_quote_id, rd.pl_quote_num, rd.envois, rd.receptionnaire, rd.created_at, rd.updated_at,
+          rd.total_facture, rd.total_pieces_offertes, rd.pl_invoice_id, rd.pl_invoice_num, rd.pl_quote_id, rd.pl_quote_num, rd.factures, rd.envois, rd.receptionnaire, rd.created_at, rd.updated_at,
           c.nom AS client_nom_actuel,
           (SELECT COUNT(*)::int FROM retours_demo_photos p WHERE p.retour_id=rd.id) AS nb_photos,
           (SELECT COUNT(*)::int FROM retours_demo_photos p WHERE p.retour_id=rd.id AND p.etape='anomalie') AS nb_anomalies,
@@ -222,6 +241,63 @@ module.exports = function monterRetoursDemo(router, deps) {
           WHERE id=$2 AND demo_suivi_resultat IS NULL`, [d, parseInt(b.commande_id)]);
       }
       res.status(201).json(await charger(id));
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── Factures liées : lier une facture par son numéro (recherchée dans Pennylane), retirer, suggestions ──
+  router.post('/demo-retours/:id/factures', async (req, res) => {
+    try {
+      await assurerFactures();
+      const id = parseInt(req.params.id);
+      const r = await db.get('SELECT id, factures FROM retours_demo WHERE id=$1', [id]);
+      if (!r) return res.status(404).json({ error: 'Retour introuvable' });
+      const numero = String((req.body && req.body.numero) || '').trim();
+      if (!numero) return res.status(400).json({ error: 'N° de facture requis' });
+      const liste = _listeFactures(r);
+      if (liste.some(f => _nf(f.numero) === _nf(numero))) return res.status(409).json({ error: `La facture ${numero} est déjà liée à ce retour.` });
+      let pl = { found: false };
+      try { pl = await require('../scripts/sync-pennylane').factureParNumeroPennylane(numero); } catch (e) { pl = { found: false, erreur: e.message }; }
+      if (!pl.found && !(req.body && req.body.manuel))
+        return res.json({ ok: false, introuvable: true, configured: pl.configured !== false, numero });
+      if (pl.found && liste.some(f => f.pl_id && String(f.pl_id) === String(pl.id))) return res.status(409).json({ error: `La facture ${pl.numero} est déjà liée à ce retour.` });
+      const user = res.locals.user;
+      const f = pl.found
+        ? { numero: pl.numero, pl_id: pl.id, date: pl.date, montant_ttc: pl.montant_ttc, montant_ht: pl.montant_ht, distributeur: pl.distributeur, paye: pl.paye, brouillon: pl.brouillon }
+        : { numero, manuel: true, date: (req.body && /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.date || ''))) ? req.body.date : null };
+      f.lie_le = new Date().toISOString(); f.par = (user && (user.nom || user.email)) || null;
+      liste.push(f);
+      await majFactures(id, liste);
+      res.json({ ok: true, facture: f, retour: await charger(id) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post('/demo-retours/:id/factures/retirer', async (req, res) => {
+    try {
+      await assurerFactures();
+      const id = parseInt(req.params.id);
+      const r = await db.get('SELECT id, factures, pl_invoice_id, pl_invoice_num FROM retours_demo WHERE id=$1', [id]);
+      if (!r) return res.status(404).json({ error: 'Retour introuvable' });
+      const cible = _nf(req.body && req.body.numero);
+      const liste = _listeFactures(r);
+      const retiree = liste.find(f => _nf(f.numero) === cible);
+      const reste = liste.filter(f => f !== retiree);
+      // La facture « principale » (badge, liste) était celle-ci → on passe à la suivante
+      if (retiree && (_nf(r.pl_invoice_num) === cible || (retiree.pl_id && String(r.pl_invoice_id) === String(retiree.pl_id))))
+        await db.run(`UPDATE retours_demo SET pl_invoice_id=NULL, pl_invoice_num=NULL, statut=CASE WHEN statut='facture' THEN 'termine' ELSE statut END WHERE id=$1`, [id]);
+      await majFactures(id, reste);
+      res.json({ ok: true, retour: await charger(id) });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.get('/demo-retours/:id/factures-suggestions', async (req, res) => {
+    try {
+      const r = await charger(parseInt(req.params.id));
+      if (!r) return res.status(404).json({ error: 'Retour introuvable' });
+      const { suggestFacturesPennylane } = require('../scripts/sync-pennylane');
+      const s = await suggestFacturesPennylane(r.client_nom_actuel || r.distributeur_nom || '', String(req.query.numero || '').trim() || null);
+      const serie = _nf(r.num_serie);
+      const deja = new Set(r.factures.map(f => _nf(f.numero)));
+      res.json({ configured: s.configured !== false, reason: s.reason || null,
+        factures: (s.factures || []).map(f => ({ ...f, meme_serie: !!(serie && _nf(f.num_serie) === serie), deja_liee: deja.has(_nf(f.numero)) }))
+          .sort((a, b) => (b.meme_serie - a.meme_serie) || String(b.date || '').localeCompare(String(a.date || ''))) });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
@@ -402,6 +478,14 @@ module.exports = function monterRetoursDemo(router, deps) {
         return res.json({ ok: true, quote_id: doc.id, numero, url: `${base}customer_estimates?estimate_id=${doc.id}` });
       }
       await db.run(`UPDATE retours_demo SET pl_invoice_id=$1, pl_invoice_num=$2, statut='facture', updated_at=NOW() WHERE id=$3`, [String(doc.id), numero, r.id]);
+      try {
+        await assurerFactures();
+        const liste = _listeFactures(r);
+        if (!liste.some(f => String(f.pl_id) === String(doc.id))) {
+          liste.push({ numero, pl_id: String(doc.id), date: new Date().toISOString().slice(0, 10), brouillon: true, cree_par_appli: true, lie_le: new Date().toISOString() });
+          await majFactures(r.id, liste);
+        }
+      } catch (_) {}
       res.json({ ok: true, invoice_id: doc.id, numero, url: `${base}customer_invoices?invoice_id=${doc.id}` });
     } catch (e) {
       const d = e.response && e.response.data;
