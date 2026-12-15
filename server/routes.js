@@ -3652,6 +3652,29 @@ router.post('/commandes/supprimer-doublons', adminOnly, async (req, res) => {
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
 
+// Vérification immédiate à la saisie d'un BDC : commandes déjà enregistrées avec ce numéro
+// (même numéro sans tenir compte des espaces / tirets, variantes Pennylane -1/-2 comprises, ou même document Pennylane / VosFactures)
+router.get('/commandes/bdc-existant', async (req, res) => {
+  try {
+    const bdc = String(req.query.bdc || '').trim();
+    const docId = String(req.query.doc_id || '').trim();
+    const sauf = parseInt(req.query.sauf) || 0;
+    const n = bdc.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (n.length < 3 && !docId) return res.json({ commandes: [] });
+    const rows = await db.all(`
+      SELECT cmd.id, cmd.bdc, cmd.distributeur_nom, c.nom AS client_nom, cmd.date_commande, cmd.statut, cmd.modele, cmd.num_serie, cmd.quantite, cmd.created_at
+      FROM commandes cmd LEFT JOIN clients c ON c.id = cmd.client_id
+      WHERE cmd.id <> $3 AND (
+        ($1 <> '' AND regexp_replace(upper(COALESCE(cmd.bdc,'')), '[^A-Z0-9]', '', 'g') = $1)
+        OR ($4 <> '' AND upper(COALESCE(cmd.bdc,'')) LIKE $4 || '-%')
+        OR ($5 <> '' AND upper($5) LIKE upper(COALESCE(NULLIF(cmd.bdc,''),'~')) || '-%')
+        OR ($2 <> '' AND (cmd.bdc_doc_id = $2 OR cmd.vf_commande_id::text = $2)))
+      ORDER BY cmd.created_at DESC LIMIT 10`,
+      [n.length >= 3 ? n : '', docId, sauf, bdc.length >= 3 ? bdc.toUpperCase() : '', bdc.length >= 3 ? bdc : '']);
+    res.json({ commandes: rows });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 router.get('/commandes/doublons', async (req, res) => {
   try {
     const rows = await db.all(`

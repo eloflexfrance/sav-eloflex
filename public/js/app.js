@@ -1732,8 +1732,9 @@ function modalNouvelleCommande(){
       </div>
       <div>
         <label class="form-label">${TR('Numéro de commande (BDC / devis)')}</label>
-        <input class="form-input mono" id="nc-numero" placeholder="${TR("Numéro Pennylane ou VosFactures")}" onkeydown="if(event.key==='Enter')importerNouvelleCommande()" style="width:100%">
+        <input class="form-input mono" id="nc-numero" placeholder="${TR("Numéro Pennylane ou VosFactures")}" onkeydown="if(event.key==='Enter')importerNouvelleCommande()" oninput="bdcDoublonVerifier(this.value,'nc-doublon')" style="width:100%">
       </div>
+      <div id="nc-doublon"></div>
       <div id="nc-msg" style="font-size:13px;color:var(--text3);min-height:16px"></div>
       <div style="display:flex;gap:8px;justify-content:space-between;margin-top:4px">
         <button class="btn" type="button" onclick="closeModal();modalCommande()"><i class="ti ti-edit"></i> Saisie manuelle</button>
@@ -1777,6 +1778,13 @@ async function importerNouvelleCommande(){
       };
       if(estFauteuil){ if(r.modele_demo) prefill.type_fauteuil_demo=true; else prefill.type_fauteuil_neuf=true; }
       else if(r.modele){ prefill.type_pieces=true; }
+      // Doublon : commande déjà enregistrée avec ce BDC → on prévient AVANT d'ouvrir le formulaire
+      var ex = await bdcDoublonVerifier(prefill.bdc, 'nc-doublon', prefill.bdc_doc_id, null, true);
+      if(ex && ex.length){
+        window._NC_PREFILL = prefill;
+        if(msg) msg.innerHTML='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px"><button class="btn sm" type="button" onclick="closeModal();modalCommande('+ex[0].id+')"><i class="ti ti-external-link"></i> '+TR('Ouvrir la commande existante')+'</button><button class="btn sm" type="button" onclick="closeModal();modalCommande(null, window._NC_PREFILL)"><i class="ti ti-copy"></i> '+TR('Créer quand même')+'</button></div>';
+        return;
+      }
       closeModal();
       modalCommande(null, prefill);
     } else if(r && r.suggestions && r.suggestions.length){
@@ -1789,6 +1797,12 @@ async function importerNouvelleCommande(){
     } else {
       // Introuvable → formulaire vide avec le numéro pré-rempli (saisie manuelle)
       if(msg) msg.innerHTML='<span style="color:var(--warning)">Introuvable dans '+(src==='pennylane'?'Pennylane':'VosFactures')+' — ouverture en saisie manuelle…</span>';
+      var ex2 = await bdcDoublonVerifier(numero, 'nc-doublon', null, null, true);
+      if(ex2 && ex2.length){
+        window._NC_PREFILL = { statut:'Auto', quantite:1, bdc:numero, date_commande:today, bdc_source:src };
+        if(msg) msg.innerHTML='<span style="color:var(--warning)">'+TR('Introuvable dans ')+(src==='pennylane'?'Pennylane':'VosFactures')+'.</span><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px"><button class="btn sm" type="button" onclick="closeModal();modalCommande('+ex2[0].id+')"><i class="ti ti-external-link"></i> '+TR('Ouvrir la commande existante')+'</button><button class="btn sm" type="button" onclick="closeModal();modalCommande(null, window._NC_PREFILL)"><i class="ti ti-edit"></i> '+TR('Saisie manuelle quand même')+'</button></div>';
+        return;
+      }
       setTimeout(function(){ closeModal(); modalCommande(null, { statut:'Auto', quantite:1, bdc:numero, date_commande:today, bdc_source:src }); }, 600);
     }
   }catch(e){ if(msg) msg.innerHTML='<span style="color:var(--danger)">Erreur : '+esc(e.message)+'</span>'; }
@@ -1851,6 +1865,35 @@ async function ouvrirBdcDans(sys){
   ouvrirDansVF((src==='vf' && docid) ? docid : null, bdc);
 }
 window.ouvrirBdcDans=ouvrirBdcDans;
+// ── Doublon de BDC : vérifié dès la saisie (nouvelle commande + champ BDC de la fiche commande) ──
+// zoneId : élément où afficher l'avertissement ; immediat : sans attendre la fin de la frappe (renvoie la liste)
+let _bdcDblT = null, _bdcDblSeq = 0;
+async function bdcDoublonVerifier(bdc, zoneId, docId, saufId, immediat){
+  const z = document.getElementById(zoneId);
+  bdc = String(bdc||'').trim();
+  clearTimeout(_bdcDblT);
+  const seq = ++_bdcDblSeq;
+  if(bdc.replace(/[^A-Za-z0-9]/g,'').length < 3 && !docId){ if(z) z.innerHTML=''; return []; }
+  if(!immediat){ _bdcDblT = setTimeout(()=>bdcDoublonVerifier(bdc, zoneId, docId, saufId, true), 400); return; }
+  let rows = [];
+  try{ rows = (await API.get('/commandes/bdc-existant?bdc='+encodeURIComponent(bdc)+(docId?'&doc_id='+encodeURIComponent(docId):'')+(saufId?'&sauf='+saufId:''))).commandes || []; }catch(_){ return []; }
+  if(seq !== _bdcDblSeq) return rows;
+  const z2 = document.getElementById(zoneId);
+  if(!z2) return rows;
+  if(!rows.length){ z2.innerHTML=''; return rows; }
+  const fdt = d => d ? fd(String(d).slice(0,10)) : '';
+  z2.innerHTML = `<div style="margin-top:6px;border:1px solid #F5C26B;background:#FFF7E8;border-radius:9px;padding:8px 10px;font-size:12.5px;color:#7a4b00">
+    <div style="font-weight:700;margin-bottom:4px"><i class="ti ti-copy"></i> ${rows.length>1?TR('Doublon possible : ce BDC est déjà enregistré dans')+' '+rows.length+' '+TR('commandes'):TR('Doublon possible : ce BDC est déjà enregistré')}</div>
+    ${rows.map(r=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:2px 0">
+      <span class="mono" style="font-weight:600">${esc(r.bdc||'')}</span>
+      <span>${esc(r.client_nom||r.distributeur_nom||'—')}</span>
+      <span style="color:#9a6a1a">${[fdt(r.date_commande), [r.modele, r.num_serie].filter(Boolean).join(' '), r.statut].filter(Boolean).map(esc).join(' · ')}</span>
+      <span style="flex:1"></span>
+      <button class="btn sm" type="button" onclick="closeModal();setTimeout(()=>modalCommande(${r.id}),150)"><i class="ti ti-external-link"></i>${TR('Ouvrir')}</button></div>`).join('')}
+  </div>`;
+  return rows;
+}
+window.bdcDoublonVerifier = bdcDoublonVerifier;
 function ncChoisirNumero(n){ var el=document.getElementById('nc-numero'); if(el){ el.value=n; } importerNouvelleCommande(); }
 window.ncChoisirNumero=ncChoisirNumero;
 window.modalNouvelleCommande=modalNouvelleCommande; window.ncSetSource=ncSetSource; window.importerNouvelleCommande=importerNouvelleCommande; window.ouvrirBdcSource=ouvrirBdcSource;
@@ -1950,13 +1993,14 @@ async function modalCommande(id, prefill){
             <input type="hidden" id="cmd-bdc-source" value="${cm.bdc_source||(cm.vf_commande_id?'vf':'')}">
             <input type="hidden" id="cmd-bdc-docid" value="${cm.bdc_doc_id||cm.vf_commande_id||''}">
             <div style="display:flex;gap:5px">
-              <input class="form-input mono" id="cmd-bdc" value="${esc(cm.bdc||'')}" style="flex:1" placeholder="${t('cmd_num_bdc_placeholder')||'Numéro BDC ou Devis'}" oninput="majStatutBadge()">
+              <input class="form-input mono" id="cmd-bdc" value="${esc(cm.bdc||'')}" style="flex:1" placeholder="${t('cmd_num_bdc_placeholder')||'Numéro BDC ou Devis'}" oninput="majStatutBadge();bdcDoublonVerifier(this.value,'cmd-bdc-doublon',null,window._CMD_ID)">
               ${cm.origine==='sav'
                 ? `<span title="Commande issue d'un SAV : le contenu (lignes, série, facture, suivi) est repris automatiquement du SAV lié — pas d'import VosFactures ici" style="color:var(--text3);font-size:12px;align-self:center;white-space:nowrap;padding:0 6px"><i class="ti ti-tool"></i> SAV</span>`
                 : `<button class="btn sm" type="button" title="Importer depuis Pennylane / VosFactures" onmousedown="lookupBdcVF()"><i class="ti ti-download"></i></button>`}
               <button class="btn sm" type="button" title="${TR("Ouvrir dans VosFactures")}" onclick="ouvrirBdcDans('vf')"><i class="ti ti-file-invoice"></i></button>
               <button class="btn sm" type="button" title="${TR("Ouvrir dans Pennylane")}" onclick="ouvrirBdcDans('pennylane')"><i class="ti ti-brand-stripe"></i></button>
             </div>
+            <div id="cmd-bdc-doublon"></div>
             ${(()=>{ let po = cm.po_suede; if (typeof po === 'string') { try { po = JSON.parse(po); } catch(_) { po = null; } }
               return Array.isArray(po) && po.length ? `<div style="font-size:12px;color:var(--text3);margin-top:5px"><i class="ti ti-truck-delivery"></i> ${TR('Bon de commande Suède')} : ${po.map(x => `<a href="#" onclick="event.preventDefault();ouvrirPoSuede(${+x.id})" class="mono" style="color:var(--accent);white-space:nowrap">${esc(x.n)}</a>`).join(', ')}</div>` : ''; })()}
           </div>
@@ -2270,6 +2314,8 @@ async function modalCommande(id, prefill){
   window._CMD_CONF_DATE = cm.date_confirmation || null;
   TMP_CMD_LIGNES = (cm.lignes||[]).map(l=>({designation:l.designation||'',reference:l.reference||'',quantite:l.quantite||1}));
   TMP_RETOUR_LIGNES = (cm.retour_lignes||[]).map(l=>({designation:l.designation||'',reference:l.reference||'',quantite:l.quantite||1}));
+  // Nouvelle commande (import ou saisie) : doublon de BDC signalé tout de suite dans le formulaire
+  if(!id && cm.bdc) setTimeout(()=>bdcDoublonVerifier(cm.bdc,'cmd-bdc-doublon',cm.bdc_doc_id||null,null,true),50);
   setTimeout(()=>{ renderCmdLignes(); renderRetourLignes(); majLienSuiviModal(); majLienReliquat(); majZonePreuveLivraison(); majZoneReliquatBL(); majSerieDemoHint(); if(id) cmdConfZone(id); if(!id && cm.distributeur_nom) prefillGroupeDepuisDistrib(); }, 60);
 }
 
