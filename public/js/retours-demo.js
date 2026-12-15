@@ -195,12 +195,13 @@ function rdLiens(){
   const b=[];
   const st = (typeof PRET_STATUTS_UI!=='undefined' && RD.lien_pret_statut && PRET_STATUTS_UI[RD.lien_pret_statut]) ? ' · '+PRET_STATUTS_UI[RD.lien_pret_statut].l : '';
   if(RD.lien_pret_id) b.push(`<button class="btn sm" type="button" title="${_T('Ouvrir le bon de prêt')}" onclick="rdAllerVers('pret',${RD.lien_pret_id})"><i class="ti ti-file-certificate"></i>${_T('Prêt')}${_e(RD.lien_pret_bdc?' '+RD.lien_pret_bdc:'')}${_e(st)}</button>`);
+  if(RD.commande_id) b.push(`<button class="btn sm" type="button" title="${_T('Ouvrir la commande démo')}" onclick="rdAllerVers('commande',${RD.commande_id})"><i class="ti ti-clipboard-list"></i>${_T('Commande')}</button>`);
   if(RD.lien_transfert_id) b.push(`<button class="btn sm" type="button" title="${_T('Ouvrir le transfert de retour')}" onclick="rdAllerVers('transfert',${RD.lien_transfert_id})"><i class="ti ti-arrows-exchange"></i>${_T('Transfert')}</button>`);
   return b.join(' ');
 }
 async function rdAllerVers(quoi, id){
   await rdFermer();
-  setTimeout(()=>{ if(quoi==='pret') modalPret(id); else modalTransfert(id); },150);
+  setTimeout(()=>{ if(quoi==='pret') modalPret(id); else if(quoi==='commande'){ if(STATE.view!=='commandes') setView('commandes'); setTimeout(()=>modalCommande(id),200); } else modalTransfert(id); },150);
 }
 
 async function rdOuvrir(id){

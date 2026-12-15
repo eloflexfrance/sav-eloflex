@@ -77,6 +77,7 @@ module.exports = function monter(router, { db, requireAuth, envoyerEmailPret, BC
       const dest = String(b.email || p.email || '').trim();
       if (!transporteur || !num) return res.status(400).json({ error: 'Transporteur et n° de suivi obligatoires' });
       await db.run('UPDATE prets SET transporteur=$1, num_suivi=$2, date_livraison_estimee=$3, updated_at=NOW() WHERE id=$4', [transporteur, num, estimee, p.id]);
+      await require('./liens-fauteuil').apresPret(db, p.id, p);   // suivi recopié sur la commande démo
       const lien = lienSuivi(transporteur, num);
       const corps = `<p>Bonjour${p.contact ? ' ' + esc(p.contact) : ''},</p>
         <p>Votre fauteuil de prêt Eloflex a été remis au transporteur. Vous pouvez suivre son acheminement grâce aux informations ci-dessous.</p>
@@ -116,6 +117,7 @@ module.exports = function monter(router, { db, requireAuth, envoyerEmailPret, BC
       const row = await db.run(`UPDATE prets SET date_livraison_effective=$1, date_remise=$1, date_retour_prevue=$2, livraison_confirmee_at=NOW(),
           statut=CASE WHEN statut IN ('brouillon','envoye','signe') THEN 'en_cours' ELSE statut END, updated_at=NOW()
         WHERE id=$3 RETURNING id, statut, date_remise, date_retour_prevue`, [date, retour, p.id]);
+      await require('./liens-fauteuil').apresPret(db, p.id, p);   // date de livraison recopiée sur la commande démo
       const out = { ok: true, debut: date, retour, statut: row.statut, mail: false };
       if (b.envoyer) {
         const dest = String(b.email || p.email || '').trim();

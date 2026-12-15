@@ -1894,6 +1894,24 @@ async function bdcDoublonVerifier(bdc, zoneId, docId, saufId, immediat){
   return rows;
 }
 window.bdcDoublonVerifier = bdcDoublonVerifier;
+// ── Fiches reliées d'un même fauteuil (prêt, commande démo, transfert de retour, retour démo) ──
+// Affiche, en haut de chaque fiche, les autres fiches liées : un clic les ouvre. Les données (n° de série,
+// suivis aller / retour, fin de démo) sont synchronisées côté serveur à chaque enregistrement.
+async function liensFauteuilAfficher(quoi, id, zoneId){
+  let L=null; try{ L=await API.get(`/liens-fauteuil/${quoi}/${id}`); }catch(_){ return; }
+  const z=document.getElementById(zoneId); if(!z||!L) return;
+  const DEMO={retour:'revenue',facture:'facturée',avoir:'avoir'};
+  const puces=[];
+  const puce=(ic,lib,detail,js,coul)=>`<button class="btn sm" type="button" onclick="${js}" style="color:${coul};border-color:${coul}55"><i class="ti ${ic}"></i>${esc(lib)}${detail?` <span style="opacity:.75;font-weight:500">· ${esc(detail)}</span>`:''}</button>`;
+  if(quoi!=='prets' && L.pret) puces.push(puce('ti-file-certificate',TR('Prêt'),(PRET_STATUTS_UI[L.pret.statut]||{}).l||L.pret.statut||'',`closeModal();setTimeout(()=>modalPret(${L.pret.id}),150)`,'#2563eb'));
+  if(quoi!=='commandes' && L.commande) puces.push(puce('ti-clipboard-list',TR('Commande')+(L.commande.bdc?' '+L.commande.bdc:''),L.commande.demo_suivi_resultat?TR('démo')+' '+TR(DEMO[L.commande.demo_suivi_resultat]||L.commande.demo_suivi_resultat):TR('démo en cours'),`closeModal();setTimeout(()=>{ if(STATE.view!=='commandes') setView('commandes'); setTimeout(()=>modalCommande(${L.commande.id}),200); },150)`,'#7c3aed'));
+  if(quoi!=='transferts' && L.transfert) puces.push(puce('ti-truck-return',TR('Transfert de retour'),L.transfert.statut||'',`closeModal();setTimeout(()=>modalTransfert(${L.transfert.id}),150)`,'#0d9488'));
+  if(quoi!=='retours-demo' && L.retour_demo) puces.push(puce('ti-clipboard-check',TR('Retour démo'),'',`closeModal();setTimeout(()=>rdOuvrir(${L.retour_demo.id}),150)`,'#15803d'));
+  if(!puces.length){ z.innerHTML=''; return; }
+  z.innerHTML=`<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 12px;padding:7px 10px;border:0.5px dashed var(--border);border-radius:10px;font-size:12.5px">
+    <span style="color:var(--text3)" title="${TR('N° de série, suivi aller / retour et fin de démo sont mis à jour automatiquement sur toutes ces fiches')}"><i class="ti ti-link"></i> ${TR('Fiches reliées')} :</span>${puces.join('')}</div>`;
+}
+window.liensFauteuilAfficher = liensFauteuilAfficher;
 function ncChoisirNumero(n){ var el=document.getElementById('nc-numero'); if(el){ el.value=n; } importerNouvelleCommande(); }
 window.ncChoisirNumero=ncChoisirNumero;
 window.modalNouvelleCommande=modalNouvelleCommande; window.ncSetSource=ncSetSource; window.importerNouvelleCommande=importerNouvelleCommande; window.ouvrirBdcSource=ouvrirBdcSource;
@@ -1959,7 +1977,7 @@ async function modalCommande(id, prefill){
       <span style="font-size:12px;color:var(--text3)" id="cmd-statut-auto-hint">${(cm.statut||'Auto')==='Auto'?t('cmd_auto_hint')||'← calculé automatiquement':''}</span>
     </div>
     <div class="modal-body" style="padding-top:16px">
-
+      ${id?`<div id="cmd-liens-fauteuil"></div>`:''}
       <div id="cmd-tab-commande" style="${initTab!=='commande'?'display:none':''}">
         <div class="grid-2">
           <div class="form-group"><label class="form-label">${t('col_client')||'Distributeur'} *</label>
@@ -2314,6 +2332,7 @@ async function modalCommande(id, prefill){
   window._CMD_CONF_DATE = cm.date_confirmation || null;
   TMP_CMD_LIGNES = (cm.lignes||[]).map(l=>({designation:l.designation||'',reference:l.reference||'',quantite:l.quantite||1}));
   TMP_RETOUR_LIGNES = (cm.retour_lignes||[]).map(l=>({designation:l.designation||'',reference:l.reference||'',quantite:l.quantite||1}));
+  if(id) setTimeout(()=>liensFauteuilAfficher('commandes', id, 'cmd-liens-fauteuil'), 60);
   // Nouvelle commande (import ou saisie) : doublon de BDC signalé tout de suite dans le formulaire
   if(!id && cm.bdc) setTimeout(()=>bdcDoublonVerifier(cm.bdc,'cmd-bdc-doublon',cm.bdc_doc_id||null,null,true),50);
   setTimeout(()=>{ renderCmdLignes(); renderRetourLignes(); majLienSuiviModal(); majLienReliquat(); majZonePreuveLivraison(); majZoneReliquatBL(); majSerieDemoHint(); if(id) cmdConfZone(id); if(!id && cm.distributeur_nom) prefillGroupeDepuisDistrib(); }, 60);
@@ -6232,6 +6251,7 @@ async function modalTransfert(id, ouvrirPdf, pre){
       ${id?`<div id="etat-zone-transferts" style="margin-bottom:12px"></div>`:''}
       <input type="hidden" id="tr-pret-id" value="${d.pret_id?d.pret_id:(id?'0':'')}" ${(!id&&pre&&pre.pret_id)?'data-choisi="1"':''}>
       <div id="tr-pret-zone" style="margin-bottom:12px"></div>
+      ${id?`<div id="tr-liens-fauteuil"></div>`:''}
       <div class="form-group">
         <label class="form-label">${t('transferts_fauteuil')}</label>
         <div style="position:relative">
@@ -6326,6 +6346,7 @@ async function modalTransfert(id, ouvrirPdf, pre){
   // ouverture directe du sélecteur de fichiers
   if(ouvrirPdf) setTimeout(()=>{ const i=document.getElementById('tr-dsv-input'); if(i) i.click(); },150);
   if(id) etatZone('transferts', id);
+  if(id) liensFauteuilAfficher('transferts', id, 'tr-liens-fauteuil');
   // PDF déjà joints à ce transfert : affichés dans leur case
   for(const x of docs){ const k=/etiquette|étiquette|booking|barcode|label/i.test(x.nom)?'etiquette':/bon|summary|transport/i.test(x.nom)?'bon':null;
     const el=k&&document.getElementById('tr-dsv-etat-'+k); if(el) el.innerHTML=`<span style="color:var(--success)"><i class="ti ti-paperclip"></i> ${TR('Déjà joint')} : ${esc(x.nom)}</span>`; }
@@ -10426,7 +10447,7 @@ async function modalPret(id, prefillClientId){
         </div>
         ${p.date_livraison_effective?`<div style="font-size:12px;color:#15803d;margin-top:6px"><i class="ti ti-check"></i> ${TR('Prêt démarré le')} ${fd(String(p.date_livraison_effective).slice(0,10))} — ${TR('retour prévu le')} ${fd(String(p.date_retour_prevue||'').slice(0,10))}</div>`:''}
       </div>`:''}
-      ${id?`<div id="pret-retour-zone" style="margin:0 0 12px"></div>`:''}
+      ${id?`<div id="pret-liens-fauteuil"></div><div id="pret-retour-zone" style="margin:0 0 12px"></div>`:''}
       ${id?`<div id="etat-zone-prets" style="margin:0 0 12px"></div>`:''}
       <div class="form-group"><label class="form-label">${TR('Observations sur l\'état initial')}</label><textarea class="form-input" id="pret-obs" rows="2">${esc(p.observations||'')}</textarea></div>
       <div class="form-group"><label class="form-label">${TR("Conditions particulières de l'essai")} <span style="font-weight:400;color:var(--text3)">(${TR('reprises de la description Pennylane de la référence ESSAI-… — une condition par ligne')})</span></label>
@@ -10445,6 +10466,7 @@ async function modalPret(id, prefillClientId){
   if(p.client_id) majContratCadreHint(p.client_id);
   if(id) etatZone('prets', id);
   if(id) pretRetourZone(id, p.statut);
+  if(id) liensFauteuilAfficher('prets', id, 'pret-liens-fauteuil');
 }
 window.modalPret = modalPret;
 // Fenêtre du prêt : transfert de retour lié, ou bouton pour l'organiser

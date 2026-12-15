@@ -3205,6 +3205,7 @@ router.post('/transferts', async (req, res) => {
 
     await _majTransfertTransport(r, req.body);
     await require('./pret-retour').apresEnregistrement(db, r, req.body, null);
+    await require('./liens-fauteuil').apresTransfert(db, r, null);   // commande démo : suivi retour, localisation, démo revenue
     res.status(201).json(r);
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -3214,7 +3215,7 @@ router.put('/transferts/:id', async (req, res) => {
     const { fauteuil_id, client_depart_id, client_arrivee_id, date_depart, date_arrivee,
       transporteur, num_suivi, statut, notes } = req.body;
 
-    const before = await db.get('SELECT statut, fauteuil_id, client_arrivee_id FROM transferts_fauteuils WHERE id=$1', [req.params.id]);
+    const before = await db.get('SELECT statut, fauteuil_id, client_arrivee_id, pret_id, commande_id FROM transferts_fauteuils WHERE id=$1', [req.params.id]);
 
     const r = await db.run(
       `UPDATE transferts_fauteuils SET
@@ -3227,6 +3228,7 @@ router.put('/transferts/:id', async (req, res) => {
 
     await _majTransfertTransport(r, req.body);
     await require('./pret-retour').apresEnregistrement(db, r, req.body, before);
+    await require('./liens-fauteuil').apresTransfert(db, r, before);
     // Si le statut passe à "Arrivé" (transition), rattacher le fauteuil au nouveau distributeur
     if (statut === 'Arrivé' && before?.statut !== 'Arrivé') {
       await db.run('UPDATE fauteuils SET client_id=$1, updated_at=NOW() WHERE id=$2',
@@ -5236,6 +5238,7 @@ router.put('/commandes/:id', async (req, res) => {
     await majFauteuilVente(row);
     await majRappelDemo(row, avant);
     await majOrigineDemo(row);
+    await require('./liens-fauteuil').apresCommande(db, row.id, avant);   // n° de série, suivi aller / retour → prêt, transfert, retour démo
     res.json(row);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -5464,6 +5467,7 @@ router.post('/commandes/:id/demo-cloturer', async (req, res) => {
     // Date réelle de retour (facultative) — utilisée pour le planning ; validée AAAA-MM-JJ.
     const rawDate = (req.body.date != null ? String(req.body.date).slice(0, 10) : '');
     const retourDate = (r === 'retour' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rawDate)) ? rawDate : null;
+    const avantCmd = await db.get('SELECT * FROM commandes WHERE id=$1', [req.params.id]);
     let row;
     if (r === 'avoir') {
       // Clôture par avoir : on aligne aussi le statut de commande sur « Avoir » (les deux vues restent cohérentes).
@@ -5474,6 +5478,7 @@ router.post('/commandes/:id/demo-cloturer', async (req, res) => {
       row = await db.run('UPDATE commandes SET demo_rappel_date=NULL, demo_suivi_resultat=$1, updated_at=NOW() WHERE id=$2 RETURNING id, demo_suivi_resultat', [r, req.params.id]);
     }
     if (!row) return res.status(404).json({ error: 'Commande introuvable' });
+    await require('./liens-fauteuil').apresCommande(db, row.id, avantCmd);   // démo revenue / facturée → prêt
     res.json({ ok: true, ...row });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -9029,6 +9034,7 @@ router.put('/prets/:id', requireAuth, async (req, res) => {
   try {
     const d = req.body || {};
     if (!d.client_id) { try { d.client_id = await _trouverClientPret(d); } catch (_) {} }
+    const avantPret = await db.get('SELECT * FROM prets WHERE id=$1', [req.params.id]);
     const row = await db.run(
       `UPDATE prets SET client_id=$1, distributeur_nom=$2, contact=$3, email=$4, tel=$5, adresse=$6,
         formule=$7, designation=$8, num_serie=$9, valeur_ht=$10, bdc_vf=$11, bdc_vf_id=$12, articles=$13,
@@ -9044,6 +9050,7 @@ router.put('/prets/:id', requireAuth, async (req, res) => {
     if (!row) return res.status(404).json({ error: 'Prêt introuvable' });
     await _majEssaiPret(row, d);
     await _alerteSansFiche(row);
+    await require('./liens-fauteuil').apresPret(db, row.id, avantPret);   // n° de série, suivi → commande / retour démo
     res.json(row);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -9054,10 +9061,12 @@ router.post('/prets/:id/statut', requireAuth, async (req, res) => {
     const statut = String((req.body && req.body.statut) || '').trim();
     if (!PRET_STATUTS.includes(statut)) return res.status(400).json({ error: 'Statut invalide' });
     const extra = (req.body && req.body.prorogation_date) ? req.body.prorogation_date : null;
+    const avantPret = await db.get('SELECT * FROM prets WHERE id=$1', [req.params.id]);
     const row = extra
       ? await db.run('UPDATE prets SET statut=$1, prorogation_date=$2, updated_at=NOW() WHERE id=$3 RETURNING id, statut', [statut, extra, req.params.id])
       : await db.run('UPDATE prets SET statut=$1, updated_at=NOW() WHERE id=$2 RETURNING id, statut', [statut, req.params.id]);
     if (!row) return res.status(404).json({ error: 'Prêt introuvable' });
+    await require('./liens-fauteuil').apresPret(db, row.id, avantPret);   // Retourné / Racheté → démo de la commande
     res.json({ ok: true, pret: row });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -10443,6 +10452,7 @@ require('./commande-confirmations')(router, { db });
 // Retour d'un fauteuil : confirmation d'état par le distributeur (transferts, prêts)
 require('./etat-retour')(router, { db, sendBrevoMail, signature: SIGNATURE_EMAIL_HTML });
 require('./pret-retour')(router, { db });
+require('./liens-fauteuil').monter(router, { db });
 _secu.monterAdmin(router, { adminOnly });
 require('./commandes-suede-po')(router, { db, adminOrOp, envoyerEmailPret, SIGNATURE_EMAIL_HTML: () => SIGNATURE_EMAIL_HTML });
 // ── Transferts de stock Lagord → Paris (bon de transfert + stock Paris) ──

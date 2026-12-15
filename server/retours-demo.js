@@ -137,10 +137,12 @@ module.exports = function monterRetoursDemo(router, deps) {
       if (!data.receptionnaire && user) { cols.push('receptionnaire'); data.receptionnaire = user.nom || user.email || null; }
       const uniq = [...new Set(cols)];
       const row = await db.run(`INSERT INTO retours_demo (${uniq.join(',')}) VALUES (${uniq.map((_, i) => '$' + (i + 1)).join(',')}) RETURNING id`, uniq.map(k => data[k]));
+      await require('./liens-fauteuil').apresRetourDemo(db, row.id, null);   // rattache commande / prêt / transfert, n° de série
       return row.id;
     }
     const vals = cols.map(k => data[k]); vals.push(id);
     await db.run(`UPDATE retours_demo SET ${cols.map((k, i) => `${k}=$${i + 1}`).join(', ')}, updated_at=NOW() WHERE id=$${vals.length}`, vals);
+    await require('./liens-fauteuil').apresRetourDemo(db, id, actuel);
     return id;
   }
 
