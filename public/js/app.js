@@ -832,6 +832,7 @@ async function renderClients(ttl,c,a){
       <button class="btn" onclick="espAccesListe()" title="${TR('Distributeurs ayant un accès permanent à l’espace distributeur — résiliation')}"><i class="ti ti-key"></i>${TR('Accès espace distributeur')}</button>
     </div>
     ${(typeof isAdmin==='function' && isAdmin()) ? '<button class="btn" onclick="modalCompleterAdresses()"><i class="ti ti-map-pin-cog"></i>'+TR("Compléter les adresses")+'</button>' : ''}
+    ${(typeof isAdmin==='function' && isAdmin()) ? '<button class="btn" onclick="modalControleNoms()" title="'+TR("Compare les noms des fiches et des demandes d’info avec Pennylane (adresse, téléphone, e-mails)")+'"><i class="ti ti-id-badge-2"></i>'+TR("Contrôle des noms")+'</button>' : ''}
   </div>`;
   document.getElementById('clients-search')?.addEventListener('input', e => {
     window._clientsQ = e.target.value;
@@ -11658,6 +11659,8 @@ async function renderDemandes(ttl,c,a){
   ttl.textContent = TR("Demandes d'informations");
   a.innerHTML = `<label class="btn sm" style="cursor:pointer"><input type="file" accept=".xlsx,.xls" style="display:none" onchange="importDemandesExcel(this)"><i class="ti ti-upload"></i> ${TR('Importer Excel')}</label>
     <button class="btn sm" onclick="exporterDemandes()"><i class="ti ti-download"></i> ${TR('Export')}</button>
+    <button class="btn sm" onclick="modalRelancesDI()" title="${TR('Relancer les distributeurs : contacts transmis il y a 3 mois maximum')}"><i class="ti ti-send"></i> ${TR('Relances')}</button>
+    ${(typeof isAdmin==='function' && isAdmin()) ? `<button class="btn sm" onclick="modalControleNoms()" title="${TR('Compare les noms avec Pennylane')}"><i class="ti ti-id-badge-2"></i> ${TR('Contrôle des noms')}</button>` : ''}
     <button class="btn sm primary" onclick="diNouvelleDemandeCarte()" title="${TR('Ouvre la demande à côté de la carte : le distributeur saisi y est centré')}"><i class="ti ti-plus"></i> ${TR('Nouvelle demande')}</button>`;
   let stats={total:0,non_traitees:0,par_statut:{}}; try{ stats=await API.demandesInfoStats(); }catch(e){}
   const tiles = `<div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:12px">
@@ -11671,7 +11674,8 @@ async function renderDemandes(ttl,c,a){
   const vueTabs = `<div style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:10px">
     <button class="btn sm" style="border:0;border-radius:0;${DEMANDES_VUE==='liste'?'background:var(--accent);color:#fff':''}" onclick="setDemandesVue('liste')"><i class="ti ti-list"></i> ${TR('Liste')}</button>
     <button class="btn sm" style="border:0;border-radius:0;${DEMANDES_VUE==='distrib'?'background:var(--accent);color:#fff':''}" onclick="setDemandesVue('distrib')"><i class="ti ti-building-store"></i> ${TR('Par distributeur')}</button>
-  </div>`;
+  </div>
+  <select class="form-input" style="display:inline-block;width:auto;margin:0 0 10px 8px;padding:5px 10px;font-size:13px;vertical-align:top" title="${TR('Période affichée')}" onchange="DI_ANNEE=this.value;render()">${diAnneeOptions()}</select>`;
   const filtres = `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">
     <input class="form-input" id="di-q" placeholder="${TR('Rechercher (contact, distributeur, ville…)')}" value="${esc(DEMANDES_FILTRE.q)}" oninput="DEMANDES_FILTRE.q=this.value;clearTimeout(window._diT);window._diT=setTimeout(chargerDemandesGlobal,300)" style="max-width:320px">
     <select class="form-input" id="di-statut" onchange="DEMANDES_FILTRE.statut=this.value;chargerDemandesGlobal()" style="max-width:180px"><option value="">${TR('Tous les statuts')}</option>${diStatutOptions(DEMANDES_FILTRE.statut)}</select>
@@ -11686,10 +11690,129 @@ async function renderDemandes(ttl,c,a){
   }
 }
 window.renderDemandes = renderDemandes;
+// ── Période affichée : Tous / En cours (non clôturées) / une année ──
+let DI_ANNEE = 'tous';
+const DI_EN_COURS = ['transmise','relance','retour_recu','essai'];
+function diAnneeOptions(){
+  const an = new Date().getFullYear(), opts = [['tous',TR('Toutes les années')],['encours',TR('En cours (non clôturées)')]];
+  for(let y=an; y>=2020; y--) opts.push([String(y), String(y)]);
+  return opts.map(([v,l])=>`<option value="${v}" ${DI_ANNEE===v?'selected':''}>${l}</option>`).join('');
+}
+function diFiltrerAnnee(rows){
+  if(!DI_ANNEE || DI_ANNEE==='tous') return rows;
+  if(DI_ANNEE==='encours') return rows.filter(d=>DI_EN_COURS.includes(d.statut));
+  return rows.filter(d=>String(d.date_transmission||d.created_at||'').slice(0,4)===DI_ANNEE);
+}
+window.diFiltrerAnnee = diFiltrerAnnee;
+
+// ── Relances groupées : contacts transmis il y a 3 mois maximum ──
+let _RDI = null;
+async function modalRelancesDI(mois){
+  mois = mois || 3;
+  let r; try{ r = await API.get('/demandes-info/relances/candidats?mois='+mois); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  _RDI = { mois, r, sel: new Set(r.demandes.filter(d=>!d.relance_off && d.email_distributeur).map(d=>d.id)) };
+  showModal(`<div class="modal-header"><i class="ti ti-send" style="color:var(--accent)"></i><h2>${TR('Relances des distributeurs')}</h2>
+      <select class="form-input" style="width:auto;padding:4px 8px;font-size:13px" onchange="modalRelancesDI(parseInt(this.value))">${[1,2,3,6].map(m=>`<option value="${m}" ${m===mois?'selected':''}>${m} ${TR('mois')}</option>`).join('')}</select>
+      <button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" style="max-width:920px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border-radius:9px;padding:8px 12px;font-size:13px;margin-bottom:10px">
+        <i class="ti ti-clock-play" style="font-size:18px;color:${r.auto?'var(--success)':'var(--text3)'}"></i>
+        <div style="flex:1;min-width:240px"><b>${TR('Relance automatique')} J+${r.jours}</b> — ${r.auto?TR('activée'):TR('désactivée')}
+          <div style="font-size:12px;color:var(--text3)">${TR('Pour les demandes transmises depuis le')} ${fd(String(r.depuis).slice(0,10))} ${TR('et toujours « Transmise » 15 jours après (jours ouvrés, 9 h 20). Un récapitulatif est envoyé à info@eloflex.fr.')}</div></div>
+        ${(typeof isAdmin==='function' && isAdmin())?`<button class="btn sm" onclick="rdiAuto(${r.auto?'false':'true'})">${r.auto?TR('Désactiver'):TR('Activer')}</button>`:''}
+      </div>
+      <div style="font-size:12.5px;color:var(--text3);margin-bottom:8px">${TR('Contacts « Transmise » ou « Relancé » des')} ${mois} ${TR('derniers mois. Décochez pour ne pas relancer cette fois ; « Désactiver » exclut le contact de toutes les relances (manuelles et automatiques). Un seul e-mail par distributeur, puis un récapitulatif à info@eloflex.fr.')}</div>
+      <div id="rdi-liste"></div>
+    </div>
+    <div class="modal-footer"><span id="rdi-compte" style="flex:1;font-size:13px;color:var(--text2)"></span>
+      <button class="btn" onclick="closeModal()">${TR('Fermer')}</button>
+      <button class="btn primary" id="rdi-envoyer" onclick="rdiEnvoyer()"><i class="ti ti-send"></i> ${TR('Envoyer les relances')}</button></div>`);
+  rdiDessiner();
+}
+window.modalRelancesDI = modalRelancesDI;
+function rdiDessiner(){
+  const z=document.getElementById('rdi-liste'); if(!z||!_RDI) return;
+  const L=_RDI.r.demandes;
+  if(!L.length){ z.innerHTML=`<div class="empty"><i class="ti ti-mood-smile"></i>${TR('Aucun contact à relancer sur cette période.')}</div>`; rdiCompte(); return; }
+  const groupes={}; L.forEach(d=>{ const k=d.client_id||('n:'+d.distributeur); (groupes[k]=groupes[k]||{nom:d.distributeur||'—',email:d.email_distributeur,items:[]}).items.push(d); });
+  const jours = d => Math.floor((Date.now()-new Date(String(d.date_transmission).slice(0,10)+'T00:00:00'))/86400000);
+  z.innerHTML = Object.values(groupes).map(g=>{
+    const tous = g.items.filter(d=>!d.relance_off && g.email).every(d=>_RDI.sel.has(d.id)) && g.items.some(d=>!d.relance_off);
+    return `<div style="border:0.5px solid var(--border-s,var(--border));border-radius:10px;margin-bottom:8px;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--bg);font-size:13px">
+        <input type="checkbox" ${tous?'checked':''} ${g.email?'':'disabled'} onchange="rdiGroupe(${esc(JSON.stringify(g.items.map(d=>d.id)))},this.checked)">
+        <b style="flex:1">${esc(g.nom)}</b>
+        ${g.email?`<span style="color:var(--text3);font-size:12px">${esc(g.email)}</span>`:`<span style="color:var(--danger);font-size:12px"><i class="ti ti-mail-off"></i> ${TR('pas d’e-mail sur la fiche')}</span>`}
+      </div>
+      ${g.items.map(d=>`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 10px 5px 28px;font-size:13px;border-top:0.5px solid var(--border-s,var(--border));${d.relance_off?'opacity:.5':''}">
+        <input type="checkbox" ${_RDI.sel.has(d.id)?'checked':''} ${(d.relance_off||!g.email)?'disabled':''} onchange="rdiCocher(${d.id},this.checked)">
+        <span style="min-width:180px">${d.contact_facebook?`<i class="ti ti-brand-facebook" style="color:#1877F2"></i> ${TR('Contact Facebook')}`:esc(d.nom||'—')}</span>
+        <span style="color:var(--text3)">${esc([d.ville,d.cp].filter(Boolean).join(' '))}</span>
+        <span style="color:var(--text3)">· ${TR('transmis le')} ${fd(String(d.date_transmission).slice(0,10))} (${jours(d)} j)</span>
+        ${d.relance_mail_date?`<span class="badge" style="background:#d9770618;color:#b45309">${TR('relancé le')} ${fd(String(d.relance_mail_date).slice(0,10))}</span>`:''}
+        <span style="flex:1"></span>
+        <button class="btn sm" type="button" onclick="rdiOff(${d.id},${d.relance_off?'false':'true'})" title="${d.relance_off?TR('Réactiver les relances pour ce contact'):TR('Ne plus relancer ce contact (manuel et automatique)')}">${d.relance_off?`<i class="ti ti-bell"></i>${TR('Réactiver')}`:`<i class="ti ti-bell-off"></i>${TR('Désactiver')}`}</button>
+      </div>`).join('')}</div>`;
+  }).join('');
+  rdiCompte();
+}
+function rdiCompte(){
+  const ids=[..._RDI.sel]; const L=_RDI.r.demandes.filter(d=>ids.includes(d.id));
+  const nd=new Set(L.map(d=>d.client_id||d.distributeur)).size;
+  const c=document.getElementById('rdi-compte'); if(c) c.textContent = L.length ? `${L.length} ${TR('contact(s)')} · ${nd} ${TR('distributeur(s)')} = ${nd} ${TR('e-mail(s)')}` : TR('Aucun contact sélectionné');
+  const b=document.getElementById('rdi-envoyer'); if(b) b.disabled=!L.length;
+}
+function rdiCocher(id,on){ if(on) _RDI.sel.add(id); else _RDI.sel.delete(id); rdiDessiner(); }
+function rdiGroupe(ids,on){ ids.forEach(id=>{ const d=_RDI.r.demandes.find(x=>x.id===id); if(on && d && !d.relance_off && d.email_distributeur) _RDI.sel.add(id); else _RDI.sel.delete(id); }); rdiDessiner(); }
+async function rdiOff(id,off){
+  try{ await API.post(`/demandes-info/${id}/relance-off`,{off}); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); return; }
+  const d=_RDI.r.demandes.find(x=>x.id===id); if(d){ d.relance_off=off; if(off) _RDI.sel.delete(id); }
+  rdiDessiner();
+}
+async function rdiAuto(on){
+  try{ await API.post('/demandes-info/relances/auto',{actif:on}); toast(on?TR('Relance automatique activée'):TR('Relance automatique désactivée'),'ti-check','var(--success)'); modalRelancesDI(_RDI&&_RDI.mois); }
+  catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); }
+}
+async function rdiEnvoyer(){
+  const ids=[..._RDI.sel]; if(!ids.length) return;
+  const nd=new Set(_RDI.r.demandes.filter(d=>ids.includes(d.id)).map(d=>d.client_id||d.distributeur)).size;
+  if(!confirm(TR('Envoyer')+' '+nd+' '+TR('e-mail(s) de relance')+' ('+ids.length+' '+TR('contact(s)')+') '+TR('puis le récapitulatif à info@eloflex.fr ?'))) return;
+  const b=document.getElementById('rdi-envoyer'); if(b){ b.disabled=true; b.innerHTML='<i class="ti ti-loader-2"></i> '+TR('Envoi…'); }
+  let r; try{ r=await API.post('/demandes-info/relances/envoyer',{ids}); }catch(e){ toast('Erreur : '+e.message,'ti-alert-circle','var(--danger)'); if(b){b.disabled=false;b.innerHTML='<i class="ti ti-send"></i> '+TR('Envoyer les relances');} return; }
+  const ok=r.bilan.filter(x=>x.etat==='Envoyée');
+  showModal(`<div class="modal-header"><i class="ti ti-check" style="color:var(--success)"></i><h2>${TR('Relances envoyées')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body"><p style="font-size:14px">${ok.length} ${TR('distributeur(s) relancé(s)')} — ${TR('récapitulatif envoyé à info@eloflex.fr.')}</p>
+      ${r.bilan.map(x=>`<div style="font-size:13px;padding:3px 0"><b>${esc(x.distributeur)}</b> (${x.nb}) — <span style="color:${x.etat==='Envoyée'?'var(--success)':'var(--warning)'}">${esc(x.etat)}</span></div>`).join('')}</div>
+    <div class="modal-footer"><button class="btn primary" onclick="closeModal();if(STATE.view==='demandes')render()">${TR('Fermer')}</button></div>`);
+}
+Object.assign(window,{rdiCocher,rdiGroupe,rdiOff,rdiAuto,rdiEnvoyer});
+
+// ── Contrôle des noms : fiches + demandes d'info ↔ Pennylane ──
+async function modalControleNoms(forcer){
+  showModal(`<div class="modal-header"><i class="ti ti-id-badge-2" style="color:var(--accent)"></i><h2>${TR('Contrôle des noms — Pennylane')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" id="cn-body"><div style="font-size:13px;color:var(--text2)"><i class="ti ti-loader-2"></i> ${TR('Lecture des clients Pennylane et comparaison (environ 30 s)…')}</div></div>`);
+  let r; try{ r=await API.get('/admin/controle-noms'+(forcer?'?forcer=1':'')); }catch(e){ const z=document.getElementById('cn-body'); if(z) z.innerHTML=`<div style="color:var(--danger)">${esc(e.message)}</div>`; return; }
+  const z=document.getElementById('cn-body'); if(!z) return;
+  const s=r.stats;
+  const tuile=(l,v,c)=>`<div class="stat-card"><div class="stat-label">${l}</div><div class="stat-value" style="color:${c||'inherit'}">${v}</div></div>`;
+  z.innerHTML=`<div class="grid-2" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px">
+      ${tuile(TR('Fiches contrôlées'),s.fiches)}${tuile(TR('Même nom'),s.identiques,'var(--success)')}${tuile(TR('Nom différent'),s.differences-s.variantes,'#dc2626')}
+      ${tuile(TR('Variantes d’écriture'),s.variantes,'#d97706')}${tuile(TR('Absentes de Pennylane'),s.non_trouves)}${tuile(TR('Demandes d’info à vérifier'),s.demandes,'#7c3aed')}</div>
+    <div style="font-size:12px;color:var(--text3);margin-bottom:8px">${TR('Rapprochement : fiche liée, SIREN, e-mail, téléphone, adresse, puis nom. Rien n’est modifié.')} ${TR('Généré le')} ${new Date(r.genere_le).toLocaleString('fr-FR')}.</div>
+    <div style="display:flex;gap:8px;margin-bottom:10px"><a class="btn primary sm" href="/api/admin/controle-noms.xlsx" target="_blank"><i class="ti ti-file-spreadsheet"></i> ${TR('Rapport Excel complet')}</a>
+      <button class="btn sm" onclick="modalControleNoms(true)"><i class="ti ti-refresh"></i> ${TR('Relancer le contrôle')}</button></div>
+    <div style="max-height:46vh;overflow:auto;border:0.5px solid var(--border);border-radius:8px">
+      <table class="table" style="font-size:12.5px"><thead><tr><th>${TR('Appli')}</th><th>Pennylane</th><th>${TR('Rapproché par')}</th><th>${TR('E-mail')}</th><th>${TR('Tél.')}</th><th>${TR('Adresse')}</th></tr></thead><tbody>
+      ${r.differences.slice(0,300).map(d=>`<tr style="cursor:pointer" onclick="closeModal();setTimeout(()=>modalEditClient(${d.client_id}),150)">
+        <td><b>${esc(d.nom_appli)}</b>${d.niveau!=='Nom différent'?` <span class="badge" style="background:#d9770618;color:#b45309;font-size:10.5px">${TR('variante')}</span>`:''}</td><td>${esc(d.nom_pennylane)}</td><td style="color:var(--text3)">${esc(d.rapprochement)}</td>
+        <td>${esc(d.email)}</td><td>${esc(d.tel)}</td><td>${esc(d.adresse)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+window.modalControleNoms = modalControleNoms;
 async function chargerDemandesGlobal(){
   const el = document.getElementById('di-global-list'); if(!el) return;
   const params={}; if(DEMANDES_FILTRE.statut) params.statut=DEMANDES_FILTRE.statut; if(DEMANDES_FILTRE.non_traitees) params.non_traitees='1'; if(DEMANDES_FILTRE.q) params.q=DEMANDES_FILTRE.q;
   let rows=[]; try{ rows=await API.demandesInfo(params); }catch(e){ el.innerHTML=`<div class="empty">Erreur : ${esc(e.message)}</div>`; return; }
+  rows = diFiltrerAnnee(rows);
   window._DI_ROWS = rows;
   if(!rows.length){ el.innerHTML=`<div class="empty"><i class="ti ti-address-book"></i>${TR('Aucune demande.')}</div>`; return; }
   el.innerHTML = `<div style="font-size:13px;color:var(--text3);margin-bottom:6px">${rows.length} ${TR('demande(s)')}</div>` + demandesTableHTML(rows, true);
@@ -11712,7 +11835,7 @@ window.diFiltreReset = diFiltreReset;
 const _diKey = s => (s==null?'':String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 async function chargerDemandesParDistrib(){
   const el = document.getElementById('di-distrib-list'); if(!el) return;
-  let rows=[]; try{ rows=(await API.demandesInfo({})).filter(d=>!d.essai_interne); }catch(e){ el.innerHTML=`<div class="empty">Erreur : ${esc(e.message)}</div>`; return; }
+  let rows=[]; try{ rows=diFiltrerAnnee((await API.demandesInfo({})).filter(d=>!d.essai_interne)); }catch(e){ el.innerHTML=`<div class="empty">Erreur : ${esc(e.message)}</div>`; return; }
   if(!rows.length){ el.innerHTML=`<div class="empty"><i class="ti ti-building-store"></i>${TR('Aucune demande.')}</div>`; return; }
   // Regroupement par distributeur (hors essais internes)
   const groups = {};

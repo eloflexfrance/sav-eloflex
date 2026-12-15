@@ -6751,6 +6751,9 @@ function _typeCustomer(c) {
 
 // Export Excel de l'ÉTAT ACTUEL de tous les clients Pennylane (pour comparaison hors ligne).
 // Colonnes : ID source, ID Pennylane, Nom, Type, SIREN Pennylane, N° TVA Pennylane, Adresse, CP, Ville + champ type brut.
+// Contrôle des noms : fiches + demandes d'info ↔ Pennylane (adresse, téléphone, e-mails)
+require('./controle-noms')(router, { db, adminOnly });
+
 router.get('/admin/pennylane-customers-export.xlsx', adminOnly, async (req, res) => {
   try {
     if (!(process.env.PENNYLANE_API_KEY || process.env.PENNYLANE_TOKEN)) {
@@ -9522,6 +9525,8 @@ const DI_STATUTS = ['transmise','relance','retour_recu','essai','vente','sans_su
 const DI_NON_TRAITEES = ['transmise','relance'];
 // Essai interne : tous les e-mails de la demande partent à cette adresse (aucun vers le patient ni les distributeurs)
 const DI_EMAIL_ESSAI = 'info@eloflex.fr';
+// Relances groupées / automatiques J+15 + récapitulatif à info@ (monté avant les routes /demandes-info/:id)
+require('./demandes-relances')(router, { db, envoyerEmailPret, SIGNATURE_EMAIL_HTML, fmtTel });
 // Statuts qui montrent qu'un distributeur a pris en charge le patient → l'autre passe en « traité par autre distributeur »
 const DI_STATUTS_PRISE_EN_CHARGE = ['essai', 'vente'];
 const _diHist = r => { try { return Array.isArray(r.historique) ? r.historique : JSON.parse(r.historique || '[]'); } catch (_) { return []; } };
@@ -10017,7 +10022,6 @@ router.post('/demandes-info/:id/relance', requireAuth, async (req, res) => {
     const ligne = (v) => v ? `<div style="font-style:italic;font-weight:bold">${String(v)}</div>` : '';
     await envoyerEmailPret({
       to: dest,
-      bcc: d.essai_interne ? undefined : 'info@eloflex.fr',
       subject: `${d.essai_interne ? '[ESSAI INTERNE] ' : ''}Eloflex — Suivi du contact ${d.nom || ''}`,
       html: `${d.essai_interne ? _diBandeauEssai(destReel || '(aucune adresse)', 'relance au distributeur ' + (d.client_nom || d.distributeur_nom || '')) : ''}<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;color:#222;font-size:14px;line-height:1.5">
         <p>Bonjour</p>
