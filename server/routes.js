@@ -719,7 +719,7 @@ router.put('/clients/:id', async (req, res) => {
   try {
     const { nom, contact, email, tel, portable, ville, type, edi, sur_carte, reseau_carte,
             adresse, adresse2, cp, pays, entite_facturation_id, public_site, priorite, annotation } = req.body;
-    const avant = await db.get('SELECT ville, adresse, cp, lat, lng FROM clients WHERE id=$1', [req.params.id]);
+    const avant = await db.get('SELECT ville, adresse, cp, lat, lng, sur_carte FROM clients WHERE id=$1', [req.params.id]);
     const cl = await db.run(
       `UPDATE clients SET nom=$1,contact=$2,email=$3,tel=$4,portable=$5,ville=$6,type=$7,
        edi=$8,sur_carte=$9,reseau_carte=$10,
@@ -739,6 +739,11 @@ router.put('/clients/:id', async (req, res) => {
     const opts = await _majOptionsClient(req.params.id, req.body);
     if (opts && cl) Object.assign(cl, opts);
     await _majIdentifiantsClient(req.params.id, req.body);
+    // Fiche jamais cochée « sur la carte » mais reliée à un point (créé sur la carte) : on la coche au lieu de supprimer le point
+    if (!sur_carte && avant && !avant.sur_carte) {
+      const lie = await db.get('SELECT id FROM distributeurs_carte WHERE client_id=$1 LIMIT 1', [req.params.id]);
+      if (lie) { await db.run('UPDATE clients SET sur_carte=TRUE WHERE id=$1', [req.params.id]); if (cl) cl.sur_carte = true; }
+    }
     const carte = await syncClientCarte(req.params.id);
     // Adresse modifiée → nouvelle vérification (e-mail de contrôle si anomalie)
     let adresse_verif = null;
@@ -8008,10 +8013,39 @@ async function _creerFicheDepuisPoint(pt) {
 // Point relié à une fiche : la fiche récupère les coordonnées du point qui lui manquent (e-mail, téléphones, adresse, position)
 async function _completerFicheDepuisPoint(clientId, pt) {
   if (!clientId || !pt) return;
+  await db.run(`UPDATE clients SET sur_carte=TRUE, reseau_carte=COALESCE(NULLIF(reseau_carte,''),$2) WHERE id=$1`, [clientId, pt.reseau || null]);
   await db.run(`UPDATE clients SET email=COALESCE(NULLIF(email,''),$2), tel=COALESCE(NULLIF(tel,''),$3), portable=COALESCE(NULLIF(portable,''),$4),
       adresse=COALESCE(NULLIF(adresse,''),$5), cp=COALESCE(NULLIF(cp,''),$6), ville=COALESCE(NULLIF(ville,''),$7), lat=COALESCE(lat,$8), lng=COALESCE(lng,$9)
     WHERE id=$1`, [clientId, pt.email || null, fmtTel(pt.tel) || null, fmtTel(pt.portable) || null, pt.adresse || null, pt.cp || null, pt.ville || null, pt.lat, pt.lng]);
 }
+// Modification d'un point relié : chaque champ CHANGÉ sur la carte est recopié sur la fiche (nom, adresse,
+// téléphones, e-mail, position, réseau) ; les autres points de la même fiche suivent. Renvoie la liste des champs recopiés.
+async function _ficheDepuisPointModifie(clientId, avant, pt) {
+  if (!clientId || !pt) return [];
+  // Point qui vient d'être relié à cette fiche : on ne fait que compléter ses champs vides (pas d'écrasement)
+  if (!avant || avant.client_id !== pt.client_id) return [];
+  const chg = k => String((avant && avant[k]) == null ? '' : avant[k]).trim() !== String(pt[k] == null ? '' : pt[k]).trim();
+  const sets = [], vals = [], faits = [];
+  const maj = (col, v, lib) => { sets.push(`${col}=$${vals.length + 1}`); vals.push(v); if (lib && !faits.includes(lib)) faits.push(lib); };
+  if (chg('nom') && String(pt.nom || '').trim()) maj('nom', String(pt.nom).trim(), 'nom');
+  if (chg('adresse')) { const [a1, ...a2] = String(pt.adresse || '').split(' — '); maj('adresse', a1.trim() || null, 'adresse'); maj('adresse2', a2.join(' — ').trim() || null); }
+  if (chg('cp')) maj('cp', pt.cp || null, 'code postal');
+  if (chg('ville')) maj('ville', pt.ville || null, 'ville');
+  if (chg('tel')) maj('tel', fmtTel(pt.tel) || null, 'téléphone');
+  if (chg('portable')) maj('portable', fmtTel(pt.portable) || null, 'portable');
+  if (chg('email')) maj('email', pt.email || null, 'e-mail');
+  if (chg('pays') && pt.pays) maj('pays', pt.pays);
+  if (chg('reseau') && pt.reseau) maj('reseau_carte', pt.reseau, 'réseau');
+  if ((chg('lat') || chg('lng')) && pt.lat != null && pt.lng != null) { maj('lat', pt.lat); maj('lng', pt.lng); sets.push('geocoded_at=NOW()'); }
+  if (!vals.length) return [];
+  vals.push(clientId);
+  await db.run(`UPDATE clients SET ${sets.join(', ')}, updated_at=NOW() WHERE id=$${vals.length}`, vals);
+  // Autres points de la même fiche (doublons de réseau) : mêmes coordonnées
+  await db.run(`UPDATE distributeurs_carte SET nom=$1, adresse=$2, cp=$3, ville=$4, tel=$5, portable=$6, email=$7, lat=COALESCE($8,lat), lng=COALESCE($9,lng), updated_at=NOW()
+      WHERE client_id=$10 AND id<>$11`, [pt.nom, pt.adresse || null, pt.cp || null, pt.ville || null, pt.tel || null, pt.portable || null, pt.email || null, pt.lat, pt.lng, clientId, pt.id]);
+  return faits;
+}
+
 // Bouton « Créer la fiche » d'un point existant sans fiche
 router.post('/carte/points/:id/creer-fiche', requireAuth, async (req, res) => {
   try {
@@ -8049,6 +8083,7 @@ router.post('/carte/points', requireAuth, async (req, res) => {
 router.put('/carte/points/:id', requireAuth, async (req, res) => {
   try {
     const { reseau, nom, adresse, cp, ville, tel, portable, email, lat, lng, client_id, pays } = req.body;
+    const avantPt = await db.get('SELECT * FROM distributeurs_carte WHERE id=$1', [req.params.id]);
     const row = await db.get(
       `UPDATE distributeurs_carte SET
         reseau=COALESCE($1,reseau), nom=COALESCE($2,nom), adresse=$3, cp=$4, ville=$5,
@@ -8061,7 +8096,10 @@ router.put('/carte/points/:id', requireAuth, async (req, res) => {
     );
     if (!row) return res.status(404).json({ error: 'Point introuvable' });
     if (!row.client_id && req.body.creer_fiche) { row.client_id = await _creerFicheDepuisPoint(row); row.fiche_creee = true; }
-    else if (row.client_id) await _completerFicheDepuisPoint(row.client_id, row);
+    else if (row.client_id) {
+      row.fiche_maj = await _ficheDepuisPointModifie(row.client_id, avantPt, row);
+      await _completerFicheDepuisPoint(row.client_id, row);
+    }
     res.json({ ok: true, point: row });
   } catch(e) { res.status(500).json({ error: e.message }); }
 });
@@ -8186,7 +8224,7 @@ async function syncClientCarte(clientId) {
     return { ok: true, action: existant ? 'retire' : 'rien' };
   }
 
-  const reseau = cl.reseau_carte || 'base';
+  const reseau = cl.reseau_carte || (existant && existant.reseau) || 'base';
 
   // Coordonnées : celles du client, sinon géocodage
   let lat = cl.lat, lng = cl.lng;
@@ -8212,10 +8250,13 @@ async function syncClientCarte(clientId) {
   if (existant) {
     await db.run(
       `UPDATE distributeurs_carte SET reseau=$1, nom=$2, adresse=$3, cp=$4, ville=$5,
-       tel=$6, email=$7, lat=$8, lng=$9, pays=$10, updated_at=NOW() WHERE id=$11`,
+       tel=$6, email=$7, lat=$8, lng=$9, pays=$10, portable=$12, updated_at=NOW() WHERE id=$11`,
       [reseau, cl.nom, adrCarte, cl.cp||null, cl.ville||null, cl.tel||null, cl.email||null,
-       lat, lng, cl.pays||'France', existant.id]
+       lat, lng, cl.pays||'France', existant.id, cl.portable||null]
     );
+    // Autres points reliés à la même fiche : mêmes nom et coordonnées (leur réseau est conservé)
+    await db.run(`UPDATE distributeurs_carte SET nom=$1, adresse=$2, cp=$3, ville=$4, tel=$5, email=$6, portable=$7, lat=$8, lng=$9, pays=$10, updated_at=NOW()
+        WHERE client_id=$11 AND id<>$12`, [cl.nom, adrCarte, cl.cp||null, cl.ville||null, cl.tel||null, cl.email||null, cl.portable||null, lat, lng, cl.pays||'France', clientId, existant.id]);
     return { ok: true, action: 'maj', lat, lng, precision };
   }
   await db.run(
@@ -8581,6 +8622,7 @@ router.post('/carte/rattachements', requireAuth, async (req, res) => {
       if (!l || !l.point_id) continue;
       await db.run('UPDATE distributeurs_carte SET client_id=$1, updated_at=NOW() WHERE id=$2',
         [l.client_id || null, l.point_id]);
+      if (l.client_id) { const pt = await db.get('SELECT * FROM distributeurs_carte WHERE id=$1', [l.point_id]); await _completerFicheDepuisPoint(l.client_id, pt); }
       appliques++;
     }
     res.json({ ok: true, appliques });
@@ -8799,12 +8841,13 @@ router.get('/prets', requireAuth, async (req, res) => {
               rt.date_arrivee AS retour_date_arrivee, rt.transporteur AS retour_transporteur, rt.num_suivi AS retour_num_suivi,
               rt.reference_transport AS retour_reference, rt.creneau_enlevement AS retour_creneau,
               rt.date_livraison_estimee AS retour_livraison_estimee, rta.nom AS retour_arrivee_nom,
-              (SELECT rd.id FROM retours_demo rd WHERE rd.pret_id = p.id OR (rt.id IS NOT NULL AND rd.transfert_id = rt.id)
-                ORDER BY rd.id DESC LIMIT 1) AS retour_demo_id
+              rdl.id AS retour_demo_id, to_char(rdl.date_reception,'YYYY-MM-DD') AS retour_demo_date, rdl.statut AS retour_demo_statut
        FROM prets p LEFT JOIN clients c ON c.id = p.client_id LEFT JOIN users u ON u.id = p.cree_par
        LEFT JOIN LATERAL (SELECT * FROM transferts_fauteuils t WHERE t.pret_id = p.id AND COALESCE(t.statut,'') <> 'Annulé'
                           ORDER BY t.id DESC LIMIT 1) rt ON TRUE
        LEFT JOIN clients rta ON rta.id = rt.client_arrivee_id
+       LEFT JOIN LATERAL (SELECT rd.id, rd.date_reception, rd.statut FROM retours_demo rd WHERE rd.pret_id = p.id OR (rt.id IS NOT NULL AND rd.transfert_id = rt.id)
+                          ORDER BY rd.id DESC LIMIT 1) rdl ON TRUE
        ORDER BY p.created_at DESC`);
     res.json(rows);
   } catch (e) { res.status(500).json({ error: e.message }); }

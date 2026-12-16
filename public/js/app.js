@@ -342,6 +342,7 @@ function setView(v, extra={}){
      && !confirm(TR('Le bon de commande Suède n’est pas enregistré : quitter quand même ? (il sera perdu)'))) return;
   // Réinitialiser les recherches locales quand on change de vue
   if(v !== 'clients')   window._clientsQ = '';
+  if(v !== 'client' && v !== 'carte') window._CARTE_RETOUR = null;   // « Retour à la carte » : seulement en revenant directement de la fiche
   if(v !== 'catalogue') { STATE.q = ''; }
   if(!extra.garderPO && window._CSPO) { window._CSPO.vue = 'liste'; window._CSPO.id = null; window._CSPO.cs = null; }
   // Suivi commandes : on repart d'une recherche vierge à chaque entrée dans la vue.
@@ -1063,7 +1064,9 @@ async function renderClient(ttl,c,a){
   const cl=await API.client(STATE.clientId);
   setTimeout(()=>{ if(typeof espAccesFiche==='function') espAccesFiche(cl.id); }, 0);
   ttl.textContent=cl.nom;
+  const depuisCarte = window._CARTE_RETOUR && window._CARTE_RETOUR.clientId === cl.id;
   a.innerHTML=`
+    ${depuisCarte?`<button class="btn sm primary" onclick="retourCarte()" title="${TR('Revenir à la carte, au même endroit et avec les mêmes recherches')}"><i class="ti ti-arrow-back-up"></i>${TR('Retour à la carte')}</button>`:''}
     <button class="btn sm success" onclick="exportClientPDF(${cl.id})"><i class="ti ti-file-type-pdf"></i>PDF</button>
     <button class="btn sm" onclick="modalPortail(${cl.id},'${cl.token_portail||''}')"><i class="ti ti-link"></i>Portail</button>
     <button class="btn sm" onclick="modalNewFauteuil(${cl.id})"><i class="ti ti-plus"></i>${TR('Fauteuil')}</button>
@@ -8469,6 +8472,11 @@ window.cadrerFrance = cadrerFrance;
 function cadrerAuto() {
   if (!_carteMap) return;
   _carteMap.invalidateSize();
+  // Retour depuis une fiche : on reprend le cadrage d'avant
+  if (window._carteVueRestauree && window._carteVueRestauree.centre) {
+    _carteMap.setView(window._carteVueRestauree.centre, window._carteVueRestauree.zoom, { animate: false });
+    return;
+  }
   if (_carteCible && _carteCible.lat != null && _carteCible.lng != null) {
     _carteMap.setView([parseFloat(_carteCible.lat), parseFloat(_carteCible.lng)], 13, { animate: false });
     return;
@@ -9309,9 +9317,51 @@ window.effacerCouverture = effacerCouverture;
 // Ouvre la fiche client complète depuis un point de la carte
 function ouvrirFicheDistrib(clientId){
   if (!clientId) return;
+  // Mémorise la carte telle qu'elle est (cadrage, recherches, distributeur ouvert) pour « Retour à la carte »
+  try {
+    var champs = {};
+    document.querySelectorAll('#carte-wrap input[id], #carte-wrap select[id]').forEach(function(el){
+      if (/^(pc-|di-)/.test(el.id)) return;
+      champs[el.id] = (el.type === 'checkbox' || el.type === 'radio') ? { c: el.checked } : { v: el.value };
+    });
+    var pop = _carteMap && _carteMap._popup && _carteMap._popup._source && _carteMap._popup._source._pt;
+    window._CARTE_RETOUR = { clientId: clientId, centre: _carteMap ? _carteMap.getCenter() : null, zoom: _carteMap ? _carteMap.getZoom() : null,
+      champs: champs, pointId: pop ? pop.id : null, toutesAnnees: !!window._carteToutesAnnees };
+  } catch (_) { window._CARTE_RETOUR = { clientId: clientId }; }
   if (_carteMap) _carteMap.closePopup();
   setView('client', { clientId: clientId });
 }
+// Retour à la carte depuis la fiche : même cadrage, mêmes recherches et filtres, distributeur rouvert
+function retourCarte(){
+  var st = window._CARTE_RETOUR; if (!st) { setView('carte'); return; }
+  window._carteVueRestauree = (st.centre && st.zoom != null) ? { centre: st.centre, zoom: st.zoom } : null;
+  _cartePoints = null;
+  setView('carte');
+  window._CARTE_RETOUR = st;   // setView('carte') le conserve ; effacé une fois la carte restaurée
+  var essais = 0;
+  var minuteur = setInterval(function(){
+    essais++;
+    if (!_carteMap || !Array.isArray(_cartePoints) || !(_carteMarkers || []).length) { if (essais > 60) { clearInterval(minuteur); window._carteVueRestauree = null; } return; }
+    clearInterval(minuteur);
+    Object.keys(st.champs || {}).forEach(function(id){
+      var el = document.getElementById(id), v = st.champs[id]; if (!el) return;
+      if ('c' in v) el.checked = v.c; else el.value = v.v;
+    });
+    var q = (document.getElementById('carte-search') || {}).value, g = (document.getElementById('carte-geo') || {}).value;
+    try { if (q) rechercheNom(); } catch (_) {}
+    try { if (g) rechercheGeo(); } catch (_) {}
+    setTimeout(function(){
+      if (st.centre && st.zoom != null) _carteMap.setView(st.centre, st.zoom, { animate: false });
+      setTimeout(function(){ window._carteVueRestauree = null; }, 800);
+      if (st.pointId) {
+        var m = (_carteMarkers || []).find(function(x){ return x._pt && x._pt.id === st.pointId; });
+        if (m) setTimeout(function(){ if (_carteClusterGroup && _carteClusterGroup.getVisibleParent && _carteClusterGroup.getVisibleParent(m) !== m) ouvrirPopupMarkerCarte(m); else m.openPopup(); }, 250);
+      }
+      window._CARTE_RETOUR = null;
+    }, (q || g) ? 1100 : 1000);
+  }, 150);
+}
+window.retourCarte = retourCarte;
 window.ouvrirFicheDistrib = ouvrirFicheDistrib;
 // Depuis la carte : créer une demande d'info pour ce distributeur (client qui a appelé)
 function nouvelleDemandeDepuisCarte(clientId, nom, pointId){
@@ -10022,7 +10072,8 @@ function sauverPointCarte(id) {
         // Modification d'un point existant : on garde la vue actuelle (pas de recadrage France).
         // Nouveau point : rechargement complet pour l'intégrer proprement.
         if (id) rafraichirPointsCarte(); else chargerPoints();
-        if (typeof toast === 'function') toast((id ? TR('Distributeur modifié') : TR('Distributeur ajouté')) + (d.point && d.point.fiche_creee ? ' — ' + TR('fiche distributeur créée') : ''), 'ti-check', 'var(--success)');
+        var fm = d.point && d.point.fiche_maj && d.point.fiche_maj.length ? ' — ' + TR('fiche mise à jour') + ' (' + d.point.fiche_maj.join(', ') + ')' : '';
+        if (typeof toast === 'function') toast((id ? TR('Distributeur modifié') : TR('Distributeur ajouté')) + (d.point && d.point.fiche_creee ? ' — ' + TR('fiche distributeur créée') : '') + fm, 'ti-check', 'var(--success)');
         if (window._clientsCache) window._clientsCache = null;
       });
     })
@@ -10244,7 +10295,7 @@ async function renderPrets(ttl,c,a){
   const fdate = d => d ? fd((''+d).slice(0,10)) : '—';
   // Retour du fauteuil (transfert lié) : filtre « Retours en cours » / « Retournés »
   // 3 onglets exclusifs : En cours / Retours en cours / Retournés (un prêt n'apparaît que dans un seul)
-  const retourne = p => p.statut==='cloture' || (p.retour_transfert_id && p.retour_statut==='Arrivé');
+  const retourne = p => p.statut==='cloture' || (p.retour_transfert_id && p.retour_statut==='Arrivé') || (!p.retour_transfert_id && p.retour_demo_id);
   const enRetour = p => !retourne(p) && ((p.retour_transfert_id && p.retour_statut!=='Arrivé') || p.statut==='retour_en_cours');
   const enCours  = p => !retourne(p) && !enRetour(p);
   const nbEnCours = rows.filter(enCours).length, nbRetour = rows.filter(enRetour).length, nbRetourne = rows.filter(retourne).length;
@@ -10327,6 +10378,11 @@ async function renderPrets(ttl,c,a){
 window.renderPrets = renderPrets;
 // Badge « Retour en cours » / « Retourné » (transfert lié au prêt) — clic : ouvre le transfert
 function pretRetourBadge(p){
+  // Retour sans transfert : le compte rendu Retour démo fait foi (date de réception)
+  if(!p.retour_transfert_id && p.retour_demo_id){
+    const dr = p.retour_demo_date ? fd(String(p.retour_demo_date).slice(0,10)) : '';
+    return `<span title="${esc(TR('Retourné')+(dr?' '+TR('le')+' '+dr:'')+' — '+TR('compte rendu Retour démo')+'\n'+TR('Cliquer pour ouvrir le retour démo'))}" onclick="event.stopPropagation();rdOuvrir(${p.retour_demo_id})" style="cursor:pointer;display:flex;width:max-content;align-items:center;gap:4px;font-size:11.5px;font-weight:600;border-radius:99px;padding:2px 9px;margin-bottom:3px;color:#15803d;background:#E7F6EC"><i class="ti ti-clipboard-check"></i>${TR('Retourné')}${dr?' '+dr.slice(0,5):''}</span>`;
+  }
   if(!p.retour_transfert_id) return '';
   const fdt = d => d ? fd(String(d).slice(0,10)) : '';
   const arrive = p.retour_statut==='Arrivé';

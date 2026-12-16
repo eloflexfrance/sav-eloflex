@@ -12,7 +12,8 @@
 //    de la commande ; à l'arrivée chez Eloflex, la démo est marquée « revenue » (parc démo) ;
 //    arrivée chez un autre distributeur → « Localisation actuelle » de la démo.
 //  • Fin de démo : commande « retour » ⇄ prêt « Retourné » ; commande « facturé » ⇄ prêt « Racheté ».
-//  • Retour démo : rattaché automatiquement à la commande du prêt / du transfert.
+//  • Retour démo : rattaché automatiquement au prêt / à la commande / au transfert (ou retrouvés par n° de série) ;
+//    sa création = fauteuil revenu → prêt « Retourné », démo « revenue » à la date de réception.
 // Toutes les mises à jour sont faites ici en SQL direct (aucun appel en cascade, pas de boucle).
 // ─────────────────────────────────────────────────────────────────────────────
 const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -200,18 +201,61 @@ async function apresTransfert(db, tr, avant) {
 // ── Après enregistrement d'un RETOUR DÉMO ──
 async function apresRetourDemo(db, retourId, avant) {
   try {
+    await assurer(db);
+    let R = await db.get('SELECT * FROM retours_demo WHERE id=$1', [retourId]);
+    if (!R) return null;
+    const out = { retour: R.id, pret: null, commande: null };
+    // Fiches non encore reliées : retrouvées par le n° de série (prêt / démo encore en cours, même distributeur de préférence)
+    const sn = norm(R.num_serie);
+    if (!R.pret_id && sn) {
+      // prêt antérieur au retour uniquement (un fauteuil re-prêté ensuite ne doit pas être clôturé par un ancien retour)
+      const ps = (await db.all(`SELECT * FROM prets WHERE COALESCE(statut,'') NOT IN ('cloture','rachete','brouillon')
+          AND COALESCE(date_remise::date, created_at::date) <= COALESCE($1::date, CURRENT_DATE)`, [iso(R.date_reception)]))
+        .filter(p => norm(serieDuPret(p)) === sn || articlesDe(p).some(a => a && norm(a.num_serie) === sn) || norm(p.num_serie) === sn);
+      const p = ps.find(x => R.client_id && x.client_id === R.client_id) || (ps.length === 1 ? ps[0] : null);
+      if (p) await db.run('UPDATE retours_demo SET pret_id=$1 WHERE id=$2', [p.id, R.id]);
+    }
+    if (!R.commande_id && sn) {
+      const c = await db.get(`SELECT id FROM commandes WHERE (modele_demo OR type_fauteuil_demo) AND demo_suivi_resultat IS NULL
+          AND regexp_replace(upper(COALESCE(num_serie,'')),'[^A-Z0-9]','','g')=$1
+          AND (date_commande IS NULL OR date_commande !~ '^\\d{4}-\\d{2}-\\d{2}' OR substring(date_commande,1,10) <= COALESCE($3::text, to_char(CURRENT_DATE,'YYYY-MM-DD')))
+          ORDER BY (client_id IS NOT DISTINCT FROM $2) DESC, date_commande DESC NULLS LAST, id DESC LIMIT 1`, [sn, R.client_id || null, iso(R.date_reception)]);
+      if (c) await db.run('UPDATE retours_demo SET commande_id=$1 WHERE id=$2', [c.id, R.id]);
+    }
     const g = await groupe(db, { retour: retourId });
-    const { R, P, C, T } = g;
-    if (!R) return;
+    const { P, C, T } = g; R = g.R;
     const sets = [], vals = [];
     const maj = (col, v) => { sets.push(`${col}=$${sets.length + 1}`); vals.push(v); };
     if (!R.commande_id && C) maj('commande_id', C.id);
     if (!R.pret_id && P) maj('pret_id', P.id);
     if (!R.transfert_id && T) maj('transfert_id', T.id);
     if (sets.length) { vals.push(R.id); await db.run(`UPDATE retours_demo SET ${sets.join(', ')} WHERE id=$${vals.length}`, vals); }
+    // Le compte rendu de retour existe = le fauteuil est revenu : prêt « Retourné », démo « revenue »
+    const dateRetour = iso(R.date_reception) || new Date().toISOString().slice(0, 10);
+    if (P && !ACTIFS_FIN.includes(P.statut) && P.statut !== 'brouillon') {
+      await db.run(`UPDATE prets SET statut='cloture', updated_at=NOW() WHERE id=$1`, [P.id]);
+      out.pret = { id: P.id, avant: P.statut };
+    }
+    if (C && !C.demo_suivi_resultat) {
+      await db.run(`UPDATE commandes SET demo_suivi_resultat='retour', demo_retour_date=COALESCE(demo_retour_date,$1), demo_rappel_date=NULL, updated_at=NOW() WHERE id=$2`, [dateRetour, C.id]);
+      out.commande = { id: C.id };
+    }
     if (!vide(R.num_serie) && (!avant || !avant.id || norm(R.num_serie) !== norm(avant.num_serie)))
       await propagerSerie(db, g, R.num_serie, avant && avant.num_serie, 'retour');
-  } catch (e) { console.error('[liens] retour démo :', e.message); }
+    return out;
+  } catch (e) { console.error('[liens] retour démo :', e.message); return null; }
+}
+
+// Mise à niveau des retours démo déjà saisis (une seule fois, au démarrage) : prêts « Retourné », démos « revenue »
+async function rattrapageRetoursDemo(db) {
+  await assurer(db);
+  const deja = await db.get("SELECT valeur FROM parametres WHERE cle='liens_rd_rattrapage_1'");
+  if (deja) return;
+  const rows = await db.all('SELECT * FROM retours_demo ORDER BY id');
+  const faits = [];
+  for (const r of rows) { const o = await apresRetourDemo(db, r.id, r); if (o && (o.pret || o.commande)) faits.push(o); }
+  await db.run(`INSERT INTO parametres (cle, valeur) VALUES ('liens_rd_rattrapage_1', $1) ON CONFLICT (cle) DO NOTHING`, [JSON.stringify({ le: new Date().toISOString(), faits })]);
+  console.log('[liens] rattrapage retours démo :', faits.length, 'mise(s) à jour', JSON.stringify(faits));
 }
 
 // Liens à afficher sur une fiche (commande, prêt, transfert, retour démo)
@@ -226,7 +270,8 @@ async function liens(db, quoi, id) {
 }
 
 function monter(router, { db }) {
-  assurer(db).catch(e => console.error('[liens] migration :', e.message));
+  assurer(db).then(() => setTimeout(() => rattrapageRetoursDemo(db).catch(e => console.error('[liens] rattrapage :', e.message)), 20000))
+    .catch(e => console.error('[liens] migration :', e.message));
   router.get('/liens-fauteuil/:quoi/:id', async (req, res) => {
     try {
       const q = { prets: 'pret', commandes: 'commande', transferts: 'transfert', 'retours-demo': 'retour' }[req.params.quoi];
