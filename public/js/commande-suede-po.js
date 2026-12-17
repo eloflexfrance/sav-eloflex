@@ -615,7 +615,47 @@ function tailleDans(...txts) {
   return null;
 }
 // Retourne null si la ligne n'est pas un fauteuil concerné ; sinon { modele, taille, lignes:[{reference, designation, principale}], essai, alerte }
+// ── Tableau des correspondances (modifiable dans l'appli) : prioritaire sur la règle codée ci-dessous ──
+async function correspondances(force) {
+  if (!S.corr || force) { try { S.corr = await API.get('/commandes-suede-po/correspondances'); } catch (_) { S.corr = S.corr || []; } }
+  return S.corr;
+}
+const cleRef = r => String(r || '').trim().toUpperCase().replace(/\s+/g, ' ');
+const tailleCom = c => { const m = /size\s+(\d{2})\s*cm/i.exec(String(c || '')); return m ? +m[1] : null; };
+const memeTaille = (a, b) => a === b || ([43, 45].includes(a) && [43, 45].includes(b));
+function refsSuedeTable(l) {
+  const tab = S.corr || []; if (!tab.length) return null;
+  const brut = cleRef(l.reference); if (!brut) return null;
+  const texte = String(l.designation || '') + ' ' + sansHtml(l.description || '');
+  const tDevis = tailleDans(l.designation, texte);
+  let memeRef = tab.filter(c => cleRef(c.ref_pennylane) === brut);
+  let c = null, defaut = false;
+  const suffixe = /^(.*\S)\s+(\d{2})$/.exec(brut);           // « …-W 50 » : taille collée à la référence
+  if (!memeRef.length && suffixe) { const base = tab.filter(x => cleRef(x.ref_pennylane) === suffixe[1] && x.taille != null);
+    c = base.find(x => memeTaille(+x.taille, +suffixe[2])) || null; }
+  if (c) { /* trouvé via la taille collée */ }
+  else if (memeRef.length) {
+    if (tDevis != null) c = memeRef.find(x => x.taille != null && memeTaille(+x.taille, tDevis));
+    if (!c) c = memeRef.find(x => x.taille == null && (tDevis == null || /CM$|\s\d{2}$/.test(brut) || memeTaille(tailleCom(x.commentaire) || 45, tDevis)));
+    if (!c && tDevis == null) { c = memeRef.find(x => x.taille != null && memeTaille(+x.taille, 45)) || memeRef[0]; defaut = c && c.taille != null; }
+  } else if (tDevis != null) {
+    c = tab.find(x => x.taille == null && cleRef(x.ref_pennylane) === brut + ' ' + tDevis);
+  }
+  if (!c) return null;
+  const refs = String(c.refs_suede || '').split('+').map(x => x.trim()).filter(Boolean);
+  if (!refs.length) return null;
+  const morceaux = String(c.commentaire || '').split(/\s+\+\s+/);
+  const essai = /^ESSAI-/.test(brut);
+  const taille = c.taille != null ? +c.taille : (tailleCom(c.commentaire) || (/(\d{2})\s*CM$/.exec(brut) || /\s(\d{2})$/.exec(brut) || [])[1] || tDevis);
+  const lignes = refs.map((r, k) => ({ reference: r, principale: k === 0,
+    designation: morceaux.length === refs.length ? morceaux[k] : (k === 0 ? (c.commentaire || l.designation || '') : '') }));
+  return { modele: c.modele || null, taille: taille ? +taille : null, essai, alerte: defaut ? `taille absente du devis : ${c.taille} cm par défaut, à vérifier` : '', lignes, source: 'tableau' };
+}
 function refsSuede(l) {
+  const t = refsSuedeTable(l); if (t) return t;
+  return refsSuedeRegle(l);
+}
+function refsSuedeRegle(l) {
   const brut = String(l.reference || '').trim().toUpperCase().replace(/\s+/g, ' ');
   const texte = String(l.designation || '') + ' ' + sansHtml(l.description || '');
   let modele = null, variante = 'E', taille = null, essai = false;
@@ -688,6 +728,7 @@ async function chercherDevisPL() {
     return;
   }
   const cat = await catalogue();
+  await correspondances(true);
   const parRef = new Map();
   cat.forEach(c => { [c.ref, c.ref_fournisseur].forEach(k => { const n = nRef(k); if (n && !parRef.has(n)) parRef.set(n, c); }); });
   const parRefSansTaille = ref => parRef.get(nRef(String(ref || '').replace(/\s+\d{2}\s*(CM)?$/i, ''))) || null;
@@ -826,6 +867,92 @@ function fermerDevis() {
   if (S._c) S._c.style.paddingRight = '';
   if ($('cs-lignes') && S.cs) { lireLignesDuDom(); dessinerLignes(); }
 }
+
+// ── Écran « Correspondances Pennylane → Suède » (onglet Commande Suède) ──
+function corrLigneHTML(c, ed) {
+  const v = x => e_(x == null ? '' : x), dis = ed ? '' : 'disabled';
+  return `<tr data-id="${c.id || ''}">
+    <td><input class="form-input" style="width:52px" data-k="modele" value="${v(c.modele)}" ${dis}></td>
+    <td><input class="form-input mono" style="min-width:170px" data-k="ref_pennylane" value="${v(c.ref_pennylane)}" ${dis}></td>
+    <td><input class="form-input" style="width:58px" type="number" data-k="taille" value="${v(c.taille)}" ${dis} placeholder="—"></td>
+    <td><input class="form-input mono" style="min-width:250px" data-k="refs_suede" value="${v(c.refs_suede)}" ${dis}></td>
+    <td><input class="form-input" style="min-width:300px;width:100%" data-k="commentaire" value="${v(c.commentaire)}" ${dis}></td>
+    <td style="white-space:nowrap">${ed ? `<button class="btn sm" title="${_T('Enregistrer')}" onclick="csCorrSauver(this)"><i class="ti ti-device-floppy"></i></button>
+      <button class="btn sm" title="${_T('Supprimer')}" onclick="csCorrSupprimer(this)"><i class="ti ti-trash"></i></button>` : ''}</td></tr>`;
+}
+async function modalCorrespondances() {
+  const ed = peutEcrire();
+  showModal(`
+    <div class="modal-header"><h3><i class="ti ti-arrows-exchange"></i>${_T('Correspondances références Pennylane → Suède')}</h3>
+      <button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">
+      <div style="font-size:13px;color:var(--text2);margin-bottom:10px">${_T('Utilisé pour pré-remplir un bon de commande Suède depuis un devis Pennylane. « Taille » : à remplir seulement si la référence Pennylane ne contient pas la taille (-O, -W, -A). Plusieurs références Suède : séparées par « + ». Le commentaire sert de désignation sur le bon. Modèle H2 : géré à part (règle automatique).')}</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+        <select class="form-input" id="cs-corr-mod" style="width:auto" onchange="csCorrFiltrer()"><option value="">${_T('Tous les modèles')}</option></select>
+        <input class="form-input" id="cs-corr-q" placeholder="${_T('Rechercher une référence…')}" oninput="csCorrFiltrer()" style="flex:1;min-width:180px">
+        ${ed ? `<button class="btn" onclick="csCorrAjouter()"><i class="ti ti-plus"></i>${_T('Ajouter une ligne')}</button>` : ''}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;background:var(--bg2,#f5f7f8);padding:8px 10px;border-radius:8px">
+        <b style="font-size:13px">${_T('Tester')}</b>
+        <input class="form-input mono" id="cs-corr-tref" placeholder="${_T('réf. du devis, ex. 7350006080067-O')}" style="width:240px">
+        <input class="form-input" id="cs-corr-tdes" placeholder="${_T('désignation, ex. Modèle L 48 cm')}" style="width:220px">
+        <button class="btn sm" onclick="csCorrTester()"><i class="ti ti-player-play"></i>${_T('Tester')}</button>
+        <span id="cs-corr-tres" style="font-size:13px"></span>
+      </div>
+      <div style="overflow:auto;max-height:58vh"><table class="table" style="font-size:13px;width:100%"><thead><tr>
+        <th>${_T('Modèle')}</th><th>${_T('Réf. devis Pennylane')}</th><th>${_T('Taille')}</th><th>${_T('Réf(s) Suède')}</th><th>${_T('Commentaire / désignation')}</th><th></th></tr></thead>
+        <tbody id="cs-corr-body"><tr><td colspan="6" style="color:var(--text2)">${_T('Chargement…')}</td></tr></tbody></table></div>
+      <div id="cs-corr-info" style="font-size:12px;color:var(--text3);margin-top:8px"></div>
+    </div>`);
+  const md = document.querySelector('#modal-area .modal'); if (md) { md.style.maxWidth = '1300px'; md.style.width = '96vw'; }
+  await correspondances(true);
+  const mods = [...new Set((S.corr || []).map(c => c.modele).filter(Boolean))];
+  const sel = $('cs-corr-mod'); if (sel) sel.innerHTML += mods.map(m => `<option>${e_(m)}</option>`).join('');
+  corrFiltrer();
+}
+function corrFiltrer() {
+  const b = $('cs-corr-body'); if (!b) return;
+  const m = ($('cs-corr-mod') || {}).value || '', q = cleRef(($('cs-corr-q') || {}).value || '');
+  const ed = peutEcrire();
+  const l = (S.corr || []).filter(c => (!m || c.modele === m) && (!q || cleRef(c.ref_pennylane + ' ' + c.refs_suede + ' ' + (c.commentaire || '')).includes(q)));
+  b.innerHTML = l.length ? l.map(c => corrLigneHTML(c, ed)).join('') : `<tr><td colspan="6" style="color:var(--text2)">${_T('Aucune ligne.')}</td></tr>`;
+  const i = $('cs-corr-info'); if (i) i.textContent = `${l.length} / ${(S.corr || []).length} ${_T('lignes')}`;
+}
+function corrAjouter() {
+  const b = $('cs-corr-body'); if (!b) return;
+  const m = ($('cs-corr-mod') || {}).value || '';
+  b.insertAdjacentHTML('afterbegin', corrLigneHTML({ modele: m }, true));
+  const inp = b.querySelector('tr input[data-k="ref_pennylane"]'); if (inp) inp.focus();
+}
+async function corrSauver(btn) {
+  const tr = btn.closest('tr'), id = tr.dataset.id, d = {};
+  tr.querySelectorAll('input[data-k]').forEach(i => { d[i.dataset.k] = i.value.trim(); });
+  try {
+    const r = id ? await API.put(`/commandes-suede-po/correspondances/${id}`, d) : await API.post('/commandes-suede-po/correspondances', d);
+    if (id) S.corr = S.corr.map(c => String(c.id) === String(id) ? r : c); else { S.corr.push(r); tr.dataset.id = r.id; }
+    _toast(_T('Correspondance enregistrée'), 'ti-check');
+  } catch (e) { _toast(e.message, 'ti-alert-circle', 'var(--danger)'); }
+}
+async function corrSupprimer(btn) {
+  const tr = btn.closest('tr'), id = tr.dataset.id;
+  if (!id) { tr.remove(); return; }
+  if (!confirm(_T('Supprimer cette correspondance ?'))) return;
+  try { await API.del(`/commandes-suede-po/correspondances/${id}`); S.corr = S.corr.filter(c => String(c.id) !== String(id)); tr.remove(); _toast(_T('Supprimée'), 'ti-check'); }
+  catch (e) { _toast(e.message, 'ti-alert-circle', 'var(--danger)'); }
+}
+function corrTester() {
+  const ref = ($('cs-corr-tref') || {}).value || '', des = ($('cs-corr-tdes') || {}).value || '', z = $('cs-corr-tres');
+  const r = refsSuede({ reference: ref, designation: des });
+  if (!z) return;
+  if (!r) { z.innerHTML = `<span style="color:var(--warning)">${_T('Aucune correspondance : la référence sera reprise telle quelle.')}</span>`; return; }
+  z.innerHTML = `<span class="mono">${r.lignes.map(x => e_(x.reference)).join(' + ')}</span> <span style="color:var(--text3)">(${r.source === 'tableau' ? _T('tableau') : _T('règle automatique')}${r.taille ? ', ' + r.taille + ' cm' : ''})</span>${r.alerte ? ` <span style="color:var(--warning)">${e_(r.alerte)}</span>` : ''}`;
+}
+window.csCorrespondances = modalCorrespondances;
+window.csCorrFiltrer = corrFiltrer;
+window.csCorrAjouter = corrAjouter;
+window.csCorrSauver = corrSauver;
+window.csCorrSupprimer = corrSupprimer;
+window.csCorrTester = corrTester;
 window.csVoirDevis = voirDevis;
 window.csFermerDevis = fermerDevis;
 window.csNouveau = nouveau;

@@ -7229,6 +7229,7 @@ async function renderCommandeSuede(ttl, c, a) {
   a.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
     <button class="btn" onclick="modalNouvelleCommandeSuede()" title="${TR('Ancien circuit : bon de commande saisi dans VosFactures')}"><i class="ti ti-download"></i>${TR('Importer de VosFactures')}</button>
     ${typeof csDepuisDevisPL === 'function' ? `<button class="btn" onclick="csDepuisDevisPL()"><i class="ti ti-file-import"></i>${TR('Depuis un devis Pennylane')}</button>` : ''}
+    ${typeof csCorrespondances === 'function' ? `<button class="btn" onclick="csCorrespondances()" title="${TR('Références des devis Pennylane → références Suède')}"><i class="ti ti-arrows-exchange"></i>${TR('Correspondances réf.')}</button>` : ''}
     ${typeof csNouveau === 'function' ? `<button class="btn primary" onclick="csNouveau()"><i class="ti ti-plus"></i>${TR('Nouveau bon de commande')}</button>` : ''}</div>`;
   c.innerHTML = `<div id="cs-body"><div style="color:var(--text2);font-size:14px;padding:20px 0">${t('msg_chargement')||'Chargement…'}</div></div>`;
   chargerCommandesSuede();
