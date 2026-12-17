@@ -188,7 +188,7 @@ async function renderEdition(ttl, c, a) {
       <div class="section-title"><i class="ti ti-list"></i>${_T('Articles commandés')}</div>
       ${editable ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <div style="position:relative;flex:1;min-width:260px">
-          <input class="form-input" id="cs-art-q" placeholder="${_T('Ajouter une pièce ou un fauteuil du catalogue (réf., réf. fournisseur, désignation)…')}" oninput="csChercherArticle(this.value)" autocomplete="off">
+          <input class="form-input" id="cs-art-q" placeholder="${_T('Ajouter une pièce ou un fauteuil (réf. catalogue, réf. Pennylane, réf. fournisseur, désignation)…')}" oninput="csChercherArticle(this.value)" autocomplete="off">
           <div id="cs-art-sug" style="position:absolute;left:0;right:0;top:100%;background:#fff;border:0.5px solid var(--border);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:50;max-height:420px;overflow:auto;display:none"></div>
         </div>
         <button class="btn" onclick="csLigneLibre()"><i class="ti ti-plus"></i>${_T('Ligne libre (fauteuil, configuration…)')}</button>
@@ -293,10 +293,11 @@ function dessinerLignes() {
     <thead><tr><th>${_T('Réf.')} / ${_T('Réf. fournisseur')}</th><th>${_T('Désignation')} / ${_T('configuration')}</th>
       <th>${_T('Qté')}</th><th>${_T('Prix U. HT')}${prix ? '' : ` <span title="${_T('Non imprimé sur le bon')}" style="opacity:.6">(${_T('masqué')})</span>`}</th><th style="text-align:right">${_T('Total')}</th><th></th></tr></thead>
     <tbody>${cs.lignes.map((l, i) => `<tr>
-      ${td()}${inp('ref', i, l.reference, 'font-weight:700;font-size:14px', `onchange="csVerifFauteuil(${i})"`)}
+      ${td()}${inp('ref', i, l.reference, 'font-weight:700;font-size:14px', `onchange="csRefChange(${i})"`)}
         ${inp('sup', i, l.ref_fournisseur, 'font-size:12px;color:var(--text2);margin-top:4px', `placeholder="${_T('Réf. fournisseur')}"`)}
-        ${sous(l.catalogue_id ? `<i class="ti ti-link"></i> ${_T('catalogue')}` : _T('hors catalogue'), l.catalogue_id ? 'var(--success)' : 'var(--text3)')}</td>
-      ${td()}${inp('des', i, l.designation, 'font-weight:600', `onchange="csVerifFauteuil(${i})"`)}
+        ${l._plOrig ? sous(`<i class="ti ti-arrows-exchange"></i> ${_T('réf. Pennylane')} ${e_(l._plOrig)}`, '#1F5C8C') : sous(l.catalogue_id ? `<i class="ti ti-link"></i> ${_T('catalogue')}` : _T('hors catalogue'), l.catalogue_id ? 'var(--success)' : 'var(--text3)')}
+        ${l._plAlerte ? `<div style="font-size:11px;color:var(--warning);margin-top:2px">${e_(l._plAlerte)}</div>` : ''}</td>
+      ${td()}${inp('des', i, l.designation, 'font-weight:600', `onchange="csRefChange(${i})"`)}
         ${inp('note', i, l.note, 'font-style:italic;margin-top:4px', `placeholder="${_T('Configuration / options / accessoires (facultatif)')}"`)}
         ${(() => { if (!aOptions(l) && l.options && !l.options.auto) l.options = null; return ''; })()}${aOptions(l) ? (() => { const o = l.options || (l.options = optionsDefaut()), mg = modeleFauteuil(l), rg = refPantographeGauche(mg);
           const cb = (k, lab) => `<label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap"><input type="checkbox" id="cs-l-opt-${k}-${i}" ${o[k] ? 'checked' : ''} ${dis} onchange="csOptFauteuil(${i},'${k}')"> ${lab}</label>`;
@@ -317,6 +318,9 @@ function dessinerLignes() {
 function totaux() {
   const cs = S.cs; if (!cs) return;
   lireLignesDuDom();
+  // Compléments Suède (coussin, Kit A…) : même quantité que le fauteuil converti
+  cs.lignes.forEach((l, i) => { if (!l._plComp) return; const d = i + 1 + nbAutoApres(i);
+    for (let k = d; k < d + l._plComp && k < cs.lignes.length; k++) { cs.lignes[k].quantite = l.quantite; const el = $(`cs-l-q-${k}`); if (el && el.value != String(l.quantite)) el.value = l.quantite; } });
   let q = 0, t = 0;
   cs.lignes.forEach((l, i) => {
     const pu = l.prix_unitaire === '' || l.prix_unitaire == null ? null : +l.prix_unitaire;
@@ -332,11 +336,19 @@ async function chercherArticle(q) {
   q = n(q);
   if (!q) { box.style.display = 'none'; return; }
   const cat = await catalogue();
+  await correspondances();
+  const svq = refsSuede({ reference: q, designation: '' });
+  // Tailles disponibles dans le tableau pour cette réf. (ex. -O : 45 / 48 / 50 / 55) → un bouton par taille
+  const tailles = [...new Set((S.corr || []).filter(c => cleRef(c.ref_pennylane) === cleRef(q) && c.taille != null).map(c => +c.taille))].sort((a, b) => a - b);
+  const btnT = tailles.length ? `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap" onclick="event.stopPropagation()">${tailles.map(t => `<button class="btn sm" onclick="event.stopPropagation();csAjouterRefPL('${e_(cleRef(q)).replace(/'/g, '')} ${t}')">${t} cm</button>`).join('')}</div>` : '';
+  const sugPL = svq ? `<div onclick="csAjouterRefPL('${e_(cleRef(q)).replace(/'/g, '')}')" style="display:flex;align-items:center;gap:14px;padding:12px 14px;cursor:pointer;border-bottom:1px solid var(--border);background:#eef5fb" onmouseover="this.style.background='rgba(46,124,246,.14)'" onmouseout="this.style.background='#eef5fb'">
+    <span style="font-size:12px;color:#1F5C8C;font-weight:700;min-width:130px;flex-shrink:0"><i class="ti ti-arrows-exchange"></i> ${_T('Réf. Pennylane')}<br><span class="mono">${e_(cleRef(q))}</span></span>
+    <span style="flex:1;font-size:13.5px;line-height:1.35">→ <b class="mono">${svq.lignes.map(x => e_(x.reference)).join(' + ')}</b><br><span style="color:var(--text3)">${e_(svq.lignes.map(x => x.designation).filter(Boolean).join(' + '))}</span>${tailles.length ? `<br><span style="color:var(--text2);font-size:12px">${_T('Choisissez la taille :')}</span>${btnT}` : (svq.alerte ? `<br><span style="color:var(--warning);font-size:12px">${e_(svq.alerte)}</span>` : '')}</span></div>` : '';
   const qc = q.replace(/[\s.\-_/]+/g, '');
   const res = cat.filter(c => n(c.ref).includes(q) || n(c.designation).includes(q) || n(c.ref_fournisseur).includes(q)
     || (qc && String(c.ref || '').toLowerCase().replace(/[\s.\-_/]+/g, '').includes(qc))).slice(0, 12);
-  if (!res.length) { box.innerHTML = `<div style="padding:8px 10px;font-size:13px;color:var(--text3)">${_T('Aucun résultat — utilisez « Ligne libre ».')}</div>`; box.style.display = ''; return; }
-  box.innerHTML = res.map(c => `<div onclick="csAjouterArticle(${c.id})" style="display:flex;align-items:center;gap:14px;padding:12px 14px;cursor:pointer;border-bottom:1px solid var(--border)" onmouseover="this.style.background='rgba(46,124,246,.08)'" onmouseout="this.style.background=''">
+  if (!res.length) { box.innerHTML = sugPL || `<div style="padding:8px 10px;font-size:13px;color:var(--text3)">${_T('Aucun résultat — utilisez « Ligne libre ».')}</div>`; box.style.display = ''; return; }
+  box.innerHTML = sugPL + res.map(c => `<div onclick="csAjouterArticle(${c.id})" style="display:flex;align-items:center;gap:14px;padding:12px 14px;cursor:pointer;border-bottom:1px solid var(--border)" onmouseover="this.style.background='rgba(46,124,246,.08)'" onmouseout="this.style.background=''">
     <span class="mono" style="font-weight:800;font-size:14.5px;color:var(--text);min-width:130px;flex-shrink:0">${e_(c.ref)}</span>
     <span style="flex:1;font-size:13.5px;line-height:1.35">${e_(c.designation)}</span>
     <span style="flex-shrink:0;text-align:right;font-size:12.5px;color:var(--text3);white-space:nowrap">${c.prix_achat_suede != null ? eur(c.prix_achat_suede) + '<br>' : ''}${_T('stock')} <b style="color:${(+c.stock || 0) > 0 ? 'var(--text2)' : 'var(--danger)'}">${c.stock ?? 0}</b></span></div>`).join('');
@@ -349,6 +361,14 @@ function ajouterArticle(id) {
   const nl = { catalogue_id: art.id, reference: art.ref, ref_fournisseur: art.ref_fournisseur || '', designation: art.designation,
     note: '', quantite: 1, prix_unitaire: art.prix_achat_suede != null ? String(art.prix_achat_suede) : null };
   if (aOptions(nl)) nl.options = optionsDefaut();
+  // Article du catalogue portant une réf. interne Pennylane (ex. 7350006080616-O) : converti en réf(s) Suède
+  const sv = refsSuede({ reference: art.ref, designation: art.designation });
+  if (sv && cleRef(sv.lignes[0].reference) !== cleRef(art.ref)) {
+    S.cs.lignes.push(...lignesSuede(sv, cleRef(art.ref), 1, S.cat, nl));
+    if ($('cs-art-q')) $('cs-art-q').value = '';
+    if ($('cs-art-sug')) $('cs-art-sug').style.display = 'none';
+    S.modifie = true; dessinerLignes(); return;
+  }
   if (ex && !nl.options) ex.quantite = (+ex.quantite || 0) + 1;
   else S.cs.lignes.push(nl);
   if ($('cs-art-q')) $('cs-art-q').value = '';
@@ -363,7 +383,8 @@ function ligneLibre() {
 }
 function retirerLigne(i) {
   lireLignesDuDom();
-  S.cs.lignes.splice(i, 1 + (estFauteuil(S.cs.lignes[i]) ? nbAutoApres(i) : 0));
+  const l = S.cs.lignes[i], nA = estFauteuil(l) ? nbAutoApres(i) : 0;
+  S.cs.lignes.splice(i, 1 + nA + (l && l._plComp ? l._plComp : 0));
   S.modifie = true; dessinerLignes();
 }
 // Options d'un fauteuil : le pantographe gauche remplace le droit et ajoute l'article à 0 € juste en dessous
@@ -390,6 +411,57 @@ async function optFauteuil(i, k) {
   S.modifie = true; dessinerLignes();
 }
 window.csOptFauteuil = optFauteuil;
+// ── Saisie d'une référence interne Pennylane dans le bon : conversion en référence(s) Suède ──
+// (tableau « Correspondances réf. », sinon règle automatique). La ligne prend la réf. Suède principale,
+// les compléments (coussin Ease One / Ease Wedge, Kit A…) sont ajoutés juste en dessous avec la même quantité.
+function lignesSuede(sv, refOrigine, qte, cat, base) {
+  const parRef = new Map();
+  (cat || []).forEach(c => { [c.ref, c.ref_fournisseur].forEach(k => { const n = nRef(k); if (n && !parRef.has(n)) parRef.set(n, c); }); });
+  const c = sv.essai ? null : (parRef.get(nRef(String(refOrigine || '').replace(/\s+\d{2}\s*(CM)?$/i, ''))) || null);
+  return sv.lignes.map((x, k) => k === 0
+    ? Object.assign({}, base || {}, { catalogue_id: c ? c.id : null, reference: x.reference, ref_fournisseur: (base && base.ref_fournisseur) || '',
+        designation: x.designation || (base && base.designation) || '', note: (base && base.note) || (sv.essai ? 'Demonstration model' : ''), quantite: qte,
+        prix_unitaire: base && base.prix_unitaire != null && base.prix_unitaire !== '' ? base.prix_unitaire : (c && c.prix_achat_suede != null ? String(c.prix_achat_suede) : null),
+        options: (base && base.options) || (refPantographeGauche(sv.modele) ? optionsDefaut() : undefined),
+        _plOrig: refOrigine, _plComp: sv.lignes.length - 1, _plAlerte: sv.alerte || '' })
+    : { catalogue_id: null, reference: x.reference, ref_fournisseur: '', designation: x.designation || '', note: '', quantite: qte, prix_unitaire: null, _plComplement: true });
+}
+async function refChange(i) {
+  lireLignesDuDom();
+  const l = S.cs && S.cs.lignes[i]; if (!l) return;
+  await correspondances();
+  // Ligne déjà convertie : on reconvertit depuis la réf. Pennylane d'origine (ex. taille changée dans la désignation)
+  // tant que l'utilisateur n'a pas remplacé la référence par autre chose.
+  const dejaSuede = l._plOrig && cleRef(l.reference) === cleRef((refsSuede({ reference: l._plOrig, designation: l._plDes || '' }) || { lignes: [{}] }).lignes[0].reference);
+  const refSource = dejaSuede ? l._plOrig : l.reference;
+  const sv = refsSuede({ reference: refSource, designation: l.designation });
+  if (!sv || (!dejaSuede && sv.lignes.length === 1 && cleRef(sv.lignes[0].reference) === cleRef(l.reference))) { if (!dejaSuede) { delete l._plOrig; delete l._plAlerte; } verifFauteuil(i); return; }
+  const nComp = dejaSuede ? (l._plComp || 0) : 0;
+  const nAuto = nbAutoApres(i);                      // lignes « gaucher » ajoutées automatiquement sous le fauteuil
+  const qte = Math.max(1, parseInt(l.quantite) || 1);
+  const cat = await catalogue();
+  const nouv = lignesSuede(sv, refSource, qte, cat, { ...l, designation: '' });
+  nouv[0]._plDes = dejaSuede ? (l._plDes || '') : l.designation;
+  if (dejaSuede && tailleDans(l.designation) != null) nouv[0]._plDes = l.designation;
+  // ordre conservé : fauteuil, lignes gaucher éventuelles, puis compléments Suède
+  S.cs.lignes.splice(i + 1 + nAuto, nComp, ...nouv.slice(1));
+  S.cs.lignes.splice(i, 1, nouv[0]);
+  S.modifie = true; dessinerLignes();
+  _toast(`${_T('Réf. Pennylane')} ${refSource} → ${sv.lignes.map(x => x.reference).join(' + ')}`, 'ti-arrows-exchange');
+}
+let _rcFile = Promise.resolve();                    // une conversion à la fois (évite les doublons si deux champs changent vite)
+window.csRefChange = i => (_rcFile = _rcFile.then(() => refChange(i)).catch(e => console.error(e)));
+async function ajouterRefPL(ref) {
+  lireLignesDuDom();
+  await correspondances();
+  const sv = refsSuede({ reference: ref, designation: '' }); if (!sv) return;
+  const cat = await catalogue();
+  S.cs.lignes.push(...lignesSuede(sv, cleRef(ref), 1, cat, null));
+  if ($('cs-art-q')) $('cs-art-q').value = '';
+  if ($('cs-art-sug')) $('cs-art-sug').style.display = 'none';
+  S.modifie = true; dessinerLignes();
+}
+window.csAjouterRefPL = ajouterRefPL;
 // Une ligne libre devient « fauteuil » quand sa référence / désignation le montre : on affiche alors les accessoires
 function verifFauteuil(i) {
   const l = S.cs && S.cs.lignes[i]; if (!l) return;
