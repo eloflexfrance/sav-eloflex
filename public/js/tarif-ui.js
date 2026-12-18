@@ -30,6 +30,11 @@ function css(){
 .tf-h span{font-size:12px;font-weight:600;background:#fff4d6;color:#8a5a00;border-radius:20px;padding:2px 9px}
 .tf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px;align-items:start}
 .tf-card{background:var(--tf-card);border:1px solid var(--tf-bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+/* Accessoires : cartes alignées ligne par ligne (même hauteur de bloc photo/description, tableaux alignés) */
+.tf-grid.tf-ga{align-items:stretch;grid-auto-rows:auto}
+.tf-grid.tf-ga>.tf-card{display:grid;grid-row:span 2;grid-template-rows:subgrid;gap:0}
+.tf-grid.tf-ga>.tf-card>.tf-t{align-self:start}
+@supports not (grid-template-rows:subgrid){.tf-grid.tf-ga>.tf-card{display:flex;grid-row:auto}.tf-grid.tf-ga .tf-top{min-height:150px}}
 .tf-top{display:flex;gap:14px;padding:14px}
 .tf-ph{width:150px;height:112px;flex-shrink:0;border-radius:10px;object-fit:cover;background:#fff}
 .tf-acc .tf-ph{width:96px;height:96px;object-fit:contain}
@@ -125,8 +130,8 @@ function render(root, D, hooks){
         <td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td><td class="num">${eur(v.prix_public)}</td>
         <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}</td></tr>`).join('')}</tbody></table></div>`;
   const accA = accs.filter(a => a.groupe !== 'Gamme Ease'), accE = accs.filter(a => a.groupe === 'Gamme Ease');
-  const htmlAcc = (accA.length ? `<div class="tf-grid">${accA.map(carteAcc).join('')}</div>` : '')
-    + (accE.length ? `<div class="tf-h">Gamme Ease — fait main en Suède</div><div class="tf-grid">${accE.map(carteAcc).join('')}</div>` : '');
+  const htmlAcc = (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
+    + (accE.length ? `<div class="tf-h">Gamme Ease — fait main en Suède</div><div class="tf-grid tf-ga">${accE.map(carteAcc).join('')}</div>` : '');
 
   // ── Pièces détachées ──
   const pcs = (D.pieces || []).filter(p => (!S.modele || !mentionneModele(p.designation) || pourModele(p.designation, S.modele)) && match(p.designation, p.ref, p.categorie));
