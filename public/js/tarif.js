@@ -21,7 +21,7 @@ function majBadge(){ const b = $('tf-pan-n'); if (!b || typeof window.eclPanierN
 async function renderTarif(ttl, c, a){
   ttl.textContent = 'Tarif distributeurs';
   a.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${boutonDevis()}
-    ${estDistrib() ? '' : `<button class="btn" onclick="tarifExporter()" title="Fichier HTML autonome à envoyer ou à mettre en ligne"><i class="ti ti-file-export"></i> Exporter en HTML</button>`}</div>`;
+    ${estDistrib() ? '' : `<button class="btn" onclick="tarifVerifier()" title="Contrôler qu’un fichier HTML reçu n’a pas été modifié"><i class="ti ti-fingerprint"></i> Vérifier un fichier</button><button class="btn" onclick="tarifExporter()" title="Fichier HTML autonome à envoyer ou à mettre en ligne"><i class="ti ti-file-export"></i> Exporter en HTML</button>`}</div>`;
   if (!TF.data) {
     c.innerHTML = '<div style="padding:20px;color:var(--text2)">Chargement du tarif…</div>';
     try { TF.data = await API.get('/tarif'); } catch (e) { c.innerHTML = `<div style="padding:20px;color:var(--danger)">${e_(e.message)}</div>`; return; }
@@ -60,10 +60,19 @@ function tarifExporter(){
       <p style="margin:0 0 10px;font-size:13.5px">Un seul fichier <b>.html</b>, consultable hors connexion dans n’importe quel navigateur : tarif complet, recherche, filtre par modèle, demande de devis par e-mail.</p>
       <label style="display:flex;gap:8px;align-items:flex-start;font-size:13.5px;margin:10px 0"><input type="checkbox" id="tf-x-ecl" checked> <span><b>Inclure les éclatés interactifs</b> des modèles du tarif (L, F, D2, P, R, X, H, C3, K) + H2 et L2<br><span style="color:var(--text3)">Fichier plus lourd (environ 8 à 12 Mo) ; sans les éclatés : moins de 1 Mo.</span></span></label>
       <div style="font-size:12.5px;color:var(--warning);background:var(--bg);border-radius:8px;padding:8px 10px"><i class="ti ti-alert-triangle"></i> Les prix distributeurs sont lisibles par toute personne qui reçoit le fichier : réservez-le à un envoi ciblé.</div>
+      <div class="form-group" style="margin-top:10px"><label class="form-label">Destinataire (facultatif, pour votre suivi)</label><input class="form-input" id="tf-x-dest" placeholder="ex. Bastide Nantes"></div>
+      <div style="font-size:12.5px;color:var(--text2);margin-top:6px"><i class="ti ti-fingerprint"></i> Chaque fichier reçoit une <b>empreinte</b> enregistrée dans l’appli : avec « Vérifier un fichier », vous saurez si un fichier reçu a été modifié.</div>
       <div id="tf-x-prog" style="font-size:13px;margin-top:10px;min-height:18px;color:var(--text2)"></div>
     </div>
     <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="tf-x-go" onclick="tarifExporterGo()"><i class="ti ti-download"></i> Générer le fichier</button></div>`);
 }
+async function sha256(txt){
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt));
+  return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const codeEmpreinte = h => h.slice(0, 16).toUpperCase().match(/.{4}/g).join('-');
+// Remet l'emplacement du code à vide : l'empreinte d'un fichier reçu se recalcule exactement comme à l'export
+const gabaritDe = txt => txt.replace(/(<meta name="eloflex-empreinte" content=")[^"]*(")/, '$1__EMPREINTE__$2');
 async function gzB64(txt){
   const cs = new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'));
   const buf = new Uint8Array(await new Response(cs).arrayBuffer());
@@ -113,7 +122,10 @@ async function tarifExporterGo(){
     P('Assemblage du fichier…');
     const json = s => JSON.stringify(s).replace(/</g, '\\u003c');
     const titre = `${D.titre || 'Tarif distributeurs'} — ${D.edition || ''}`;
-    const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    const exporteLe = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const dest = (($('tf-x-dest') || {}).value || '').trim();
+    const gabarit = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="eloflex-empreinte" content="__EMPREINTE__"><meta name="eloflex-export" content="${e_(exporteLe)}">
 <title>${e_(titre)} — Eloflex</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <style>
@@ -131,15 +143,55 @@ main{max-width:1280px;margin:0 auto;padding:16px}
 <script>${ui.replace(/<\/script/gi, '<\\/script')}</script>
 <script>${auto.replace(/<\/script/gi, '<\\/script')}</script>
 </body></html>`;
+    // Empreinte SHA-256 du fichier (avec l'emplacement du code vide) : enregistrée avant le téléchargement
+    P('Calcul de l’empreinte…');
+    const emp = await sha256(gabarit);
+    const code = codeEmpreinte(emp);
+    await API.post('/tarif/exports', { empreinte: emp, code, edition: D.edition || '', avec_eclates: avecEcl, taille: gabarit.length, destinataire: dest });
+    const html = gabarit.replace('__EMPREINTE__', code);
     const blob = new Blob([html], { type: 'text/html' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `Tarif_distributeurs_Eloflex_${String(D.edition || '').replace(/\s+/g, '_')}${avecEcl ? '_avec_eclates' : ''}.html`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-    P(`Fichier généré (${(blob.size / 1048576).toFixed(1)} Mo).`);
+    P(`Fichier généré (${(blob.size / 1048576).toFixed(1)} Mo) — empreinte ${code}.`);
     _toast('Tarif exporté en HTML', 'ti-check');
   } catch (e) { P('Erreur : ' + e.message); }
   finally { if (btn) btn.disabled = false; }
 }
 window.tarifExporter = tarifExporter;
+
+// ── Vérification d'un fichier HTML reçu ────────────────────────────
+async function tarifVerifier(){
+  let liste = []; try { liste = await API.get('/tarif/exports'); } catch (_) {}
+  const dt = d => d ? new Date(d).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  showModal(`<div class="modal-header"><i class="ti ti-fingerprint" style="color:var(--accent)"></i><h2>Vérifier un fichier de tarif</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">
+      <p style="margin:0 0 10px;font-size:13.5px">Choisissez le fichier <b>.html</b> reçu (ou renvoyé) par un distributeur : l’appli recalcule son empreinte et la compare à celles des fichiers exportés.</p>
+      <input type="file" accept=".html,.htm,text/html" class="form-input" onchange="tarifVerifierFichier(this.files[0])">
+      <div id="tf-v-res" style="margin-top:12px"></div>
+      <h4 style="margin:18px 0 6px;font-size:13.5px">Derniers fichiers exportés</h4>
+      ${liste.length ? `<table class="t" style="font-size:12.5px;width:100%"><thead><tr><th>Empreinte</th><th>Date</th><th>Par</th><th>Destinataire</th><th>Éclatés</th></tr></thead><tbody>${liste.map(x => `<tr><td class="mono">${e_(x.code)}</td><td>${dt(x.created_at)}</td><td>${e_(x.cree_par || '')}</td><td>${e_(x.destinataire || '')}</td><td>${x.avec_eclates ? 'oui' : 'non'}</td></tr>`).join('')}</tbody></table>` : '<div style="font-size:12.5px;color:var(--text3)">Aucun export enregistré pour l’instant.</div>'}
+    </div>`);
+  const m = document.querySelector('#modal-area .modal'); if (m) m.style.maxWidth = '760px';
+}
+async function tarifVerifierFichier(f){
+  const z = $('tf-v-res'); if (!f || !z) return;
+  z.innerHTML = '<div style="color:var(--text2)">Vérification…</div>';
+  try {
+    const txt = await f.text();
+    const mc = txt.match(/<meta name="eloflex-empreinte" content="([^"]*)"/);
+    if (!mc) { z.innerHTML = `<div style="padding:10px 12px;border-radius:10px;background:#fdecec;color:#b42828"><b>Ce fichier ne porte pas d’empreinte Eloflex</b> : il n’a pas été exporté par l’appli (ou il a été exporté avant la mise en place des empreintes).</div>`; return; }
+    const emp = await sha256(gabaritDe(txt));
+    const r = await API.post('/tarif/verifier', { empreinte: emp, code: mc[1] });
+    const x = r.export, info = x ? ` — exporté le ${new Date(x.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}${x.cree_par ? ' par ' + e_(x.cree_par) : ''}${x.destinataire ? ', destinataire : ' + e_(x.destinataire) : ''}` : '';
+    z.innerHTML = r.statut === 'conforme'
+      ? `<div style="padding:10px 12px;border-radius:10px;background:#e5f5ea;color:#1d7a3e"><b><i class="ti ti-circle-check"></i> Fichier conforme</b> : identique au fichier exporté (empreinte <span class="mono">${e_(mc[1])}</span>)${info}.</div>`
+      : r.statut === 'modifie'
+        ? `<div style="padding:10px 12px;border-radius:10px;background:#fdecec;color:#b42828"><b><i class="ti ti-alert-triangle"></i> Fichier MODIFIÉ</b> : il annonce l’empreinte <span class="mono">${e_(mc[1])}</span>, mais son contenu ne correspond plus au fichier d’origine${info}. Ne tenez pas compte des prix qu’il affiche.</div>`
+        : `<div style="padding:10px 12px;border-radius:10px;background:#fdecec;color:#b42828"><b><i class="ti ti-alert-triangle"></i> Fichier inconnu ou modifié</b> : son empreinte (<span class="mono">${e_(mc[1])}</span>) ne correspond à aucun fichier exporté par l’appli.</div>`;
+  } catch (e) { z.innerHTML = `<div style="color:var(--danger)">${e_(e.message)}</div>`; }
+}
+window.tarifVerifier = tarifVerifier;
+window.tarifVerifierFichier = tarifVerifierFichier;
 window.tarifExporterGo = tarifExporterGo;
 })();

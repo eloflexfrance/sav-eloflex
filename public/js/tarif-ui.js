@@ -29,11 +29,15 @@ function css(){
 .tf-h{font-size:16px;font-weight:700;color:var(--tf-acc);margin:18px 0 10px;display:flex;align-items:center;gap:8px}
 .tf-h span{font-size:12px;font-weight:600;background:#fff4d6;color:#8a5a00;border-radius:20px;padding:2px 9px}
 .tf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px;align-items:start}
-.tf-card{background:var(--tf-card);border:1px solid var(--tf-bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.tf-card{background:var(--tf-card);border:1px solid var(--tf-bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;container-type:inline-size}
+.tf-tw{overflow-x:auto;max-width:100%}
+.tf-mini{display:none}
+}
+
 /* Accessoires : cartes alignées ligne par ligne (même hauteur de bloc photo/description, tableaux alignés) */
 .tf-grid.tf-ga{align-items:stretch;grid-auto-rows:auto}
 .tf-grid.tf-ga>.tf-card{display:grid;grid-row:span 2;grid-template-rows:subgrid;gap:0}
-.tf-grid.tf-ga>.tf-card>.tf-t{align-self:start}
+.tf-grid.tf-ga>.tf-card>.tf-tw{align-self:start}
 @supports not (grid-template-rows:subgrid){.tf-grid.tf-ga>.tf-card{display:flex;grid-row:auto}.tf-grid.tf-ga .tf-top{min-height:150px}}
 .tf-top{display:flex;gap:14px;padding:14px}
 .tf-ph{width:150px;height:112px;flex-shrink:0;border-radius:10px;object-fit:cover;background:#fff}
@@ -68,7 +72,17 @@ function css(){
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
 .tf-in{width:92px;height:30px;border:1.5px solid var(--tf-bd);border-radius:7px;padding:0 7px;text-align:right;font-size:13px;font-weight:700;background:#fffdf5;color:inherit}
-@media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:180px}.tf-t th:nth-child(3),.tf-t td:nth-child(3){display:none}}
+/* Carte étroite (3 colonnes, petit écran…) : boutons compacts, colonnes resserrées, rien de masqué */
+@container (max-width:620px){
+  .tf-t th,.tf-t td{padding:6px 6px}
+  .tf-t{font-size:12.5px}
+  .tf-ref{font-size:11px}
+  .tf-t th{font-size:10.5px;letter-spacing:0}
+  .tf-t td.lppr{font-size:11px}
+  .tf-b{height:28px;padding:0 7px;font-size:12px}
+  .tf-b .ti,.tf-b .tf-lbl{display:none}.tf-b .tf-mini{display:inline}
+}
+@media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:180px}}
 `;
   document.head.appendChild(s);
 }
@@ -97,8 +111,8 @@ function render(root, D, hooks){
     ? `<td class="num"><input class="tf-in${cls ? ' ' + cls : ''}" data-pref="${e_(ref)}" data-champ="${champ}" value="${val == null ? '' : String(val).replace('.', ',')}" inputmode="decimal" title="${champ === 'ht' ? 'Tarif distributeur HT' : 'Prix public TTC'} — Entrée pour enregistrer"></td>`
     : `<td class="num${cls ? ' ' + cls : ''}">${eur(val, vide)}</td>`;
   const btnEcl = (ref, titre) => { const l = ecl[nRef(ref)]; if (!l || !l.length || !hooks.ouvrirEclate) return '';
-    return `<button class="tf-b" data-ecl="${e_(nRef(ref))}" data-tt="${e_(titre)}" title="Voir la pièce sur l’éclaté (${l.length} emplacement${l.length > 1 ? 's' : ''})"><i class="ti ti-schema"></i>Éclaté</button>`; };
-  const btnAdd = (ref, des, pu, modele) => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify({ ref, designation: des, pu, modele: modele || '' }))}" title="Ajouter à la demande de devis"><i class="ti ti-file-plus"></i>Devis</button>` : '';
+    return `<button class="tf-b" data-ecl="${e_(nRef(ref))}" data-tt="${e_(titre)}" title="Voir la pièce sur l’éclaté (${l.length} emplacement${l.length > 1 ? 's' : ''})"><i class="ti ti-schema"></i><span class="tf-lbl">Éclaté</span><span class="tf-mini">Éclaté</span></button>`; };
+  const btnAdd = (ref, des, pu, modele) => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify({ ref, designation: des, pu, modele: modele || '' }))}" title="Ajouter à la demande de devis"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
 
   // ── Fauteuils ──
   const mods = (D.modeles || []).filter(m => (!S.modele || m.code === S.modele)
@@ -111,9 +125,9 @@ function render(root, D, hooks){
         <div style="flex:1;min-width:0"><div class="tf-tt">${e_(m.nom)}</div>
           <span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? 'FRE — Classe B — LPP' : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}
           ${m.ref ? `<div style="font-size:12.5px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}</div></div>
-      <table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
-        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${e_(c.ref)}</td>${lpp ? `<td style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
-          ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation, c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table>
+      <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
+        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${e_(c.ref)}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
+          ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation, c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table></div>
       <div class="tf-det ${ouvert ? 'on' : ''}">
         ${(m.equipements || []).length ? `<h4>Équipements</h4><ul class="tf-desc" style="columns:2;column-gap:20px">${m.equipements.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
         ${(m.caracteristiques || []).length ? `<h4>Caractéristiques</h4><div class="tf-kv">${m.caracteristiques.map(([k, v]) => `<b>${e_(k)}</b><span>${e_(v)}</span>`).join('')}</div>` : ''}
@@ -135,10 +149,10 @@ function render(root, D, hooks){
     .filter(a => a.vs.length && match(a.nom, (a.description || []).join(' '), a.vs.map(v => v.ref + ' ' + v.modeles).join(' ')));
   const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy">` : ''}
       <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
-    <table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
+    <div class="tf-tw"><table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
         ${edit ? px(v.ref, 'ht', v.prix_ht, '', 'px') : `<td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td>`}${px(v.ref, 'pub', v.prix_public)}
-        <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}</td></tr>`).join('')}</tbody></table></div>`;
+        <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}</td></tr>`).join('')}</tbody></table></div></div>`;
   const accA = accs.filter(a => a.groupe !== 'Gamme Ease'), accE = accs.filter(a => a.groupe === 'Gamme Ease');
   const htmlAcc = (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
     + (accE.length ? `<div class="tf-h">Gamme Ease — fait main en Suède</div><div class="tf-grid tf-ga">${accE.map(carteAcc).join('')}</div>` : '');
@@ -146,11 +160,11 @@ function render(root, D, hooks){
   // ── Pièces détachées ──
   const pcs = (D.pieces || []).filter(p => (!S.modele || !mentionneModele(p.designation) || pourModele(p.designation, S.modele)) && match(p.designation, p.ref, p.categorie));
   const cats = [...new Set(pcs.map(p => p.categorie))];
-  const htmlPieces = cats.length ? `<div class="tf-card"><table class="tf-t"><thead><tr><th>Désignation (l’unité)</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public moyen TTC</th><th></th></tr></thead><tbody>
+  const htmlPieces = cats.length ? `<div class="tf-card"><div class="tf-tw"><table class="tf-t"><thead><tr><th>Désignation (l’unité)</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public moyen TTC</th><th></th></tr></thead><tbody>
     ${cats.map(cat => `<tr><td colspan="5" style="background:var(--tf-bg);font-weight:800;color:var(--tf-acc);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em">${e_(cat)}</td></tr>`
       + pcs.filter(p => p.categorie === cat).map(p => `<tr><td>${e_(p.designation)}</td><td class="tf-ref">${e_(p.ref)}</td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
         <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}</td></tr>`).join('')).join('')}
-    </tbody></table></div>` : '';
+    </tbody></table></div></div>` : '';
 
   // ── Conditions ──
   const htmlCond = `<div class="tf-box"><b style="color:var(--tf-acc)">Informations</b><ul><li>${e_(D.mentions || '')}</li><li>${e_(D.validite || '')}</li></ul></div>

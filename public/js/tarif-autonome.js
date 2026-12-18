@@ -13,6 +13,8 @@ const { e_, eur, nRef } = window.TarifUI;
 const $ = id => document.getElementById(id);
 const CLE = 'eloflex_tarif_devis_' + nRef(D.edition || '');
 const MAIL = 'sav@eloflex.fr';
+const metaV = n => { const m = document.querySelector(`meta[name="${n}"]`); return m ? m.getAttribute('content') : ''; };
+const EMPREINTE = metaV('eloflex-empreinte'), EXPORT_LE = metaV('eloflex-export');
 
 // ── Styles (fenêtres, éclaté) ──
 const st = document.createElement('style');
@@ -96,7 +98,7 @@ function panier(){
     ecrire([]); try { localStorage.removeItem(CLE + '_com'); } catch (_) {} panier(); flash('Demande de devis vidée'); };
   const texte = () => {
     const q = lire();
-    return `Bonjour,\n\nMerci de nous établir un devis pour :\n\n${q.map(l => `- ${l.qte} x ${l.ref ? l.ref + ' — ' : ''}${l.designation}${l.modele ? ' (' + l.modele + ')' : ''}${l.pu != null ? ' — ' + eur(l.pu) + ' HT l’unité' : ''}`).join('\n')}\n\n${com.value ? com.value + '\n\n' : ''}Cordialement`;
+    return `Bonjour,\n\nMerci de nous établir un devis pour :\n\n${q.map(l => `- ${l.qte} x ${l.ref ? l.ref + ' — ' : ''}${l.designation}${l.modele ? ' (' + l.modele + ')' : ''}${l.pu != null ? ' — ' + eur(l.pu) + ' HT l’unité' : ''}`).join('\n')}\n\n${com.value ? com.value + '\n\n' : ''}Tarif utilisé : ${D.titre || ''} — ${D.edition || ''}${EMPREINTE ? ' (empreinte ' + EMPREINTE + ')' : ''}\n\nCordialement`;
   };
   $('ta-copier').onclick = async () => { try { await navigator.clipboard.writeText(texte()); flash('Demande copiée'); } catch (_) { flash('Copie impossible'); } };
   $('ta-mail').onclick = () => { location.href = `mailto:${MAIL}?subject=${encodeURIComponent('Demande de devis — tarif distributeurs ' + (D.edition || ''))}&body=${encodeURIComponent(texte())}`; };
@@ -205,5 +207,10 @@ function viewer(modeleId, vueId, pos){
 }
 
 window.TarifUI.render($('ta-root'), D, { peutCommander: () => true, ajouter, ouvrirEclate });
+// Mention d'authenticité (bas de page)
+const pied = document.createElement('footer');
+pied.style.cssText = 'max-width:1280px;margin:0 auto 24px;padding:12px 16px;font-size:12px;color:#55606b;border-top:1px solid #e2e8f0';
+pied.innerHTML = `<b>Document non contractuel.</b> Seul le devis établi par Eloflex France fait foi ; les prix sont contrôlés à réception de chaque demande. Ce fichier est authentifié par une empreinte : toute modification de son contenu est détectable par Eloflex.<br>${e_(D.titre || '')} — ${e_(D.edition || '')}${EXPORT_LE ? ' — fichier édité le ' + e_(EXPORT_LE) : ''}${EMPREINTE ? ' — empreinte <b style="font-family:monospace">' + e_(EMPREINTE) + '</b>' : ''}`;
+document.body.appendChild(pied);
 majN();
 })();

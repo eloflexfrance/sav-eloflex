@@ -145,6 +145,47 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // ── Empreintes des fichiers HTML exportés (contrôle d'authenticité) ──
+  // À l'export, le navigateur calcule l'empreinte SHA-256 du fichier et l'enregistre ici AVANT le téléchargement.
+  // « Vérifier un fichier » recalcule l'empreinte d'un fichier reçu : connue = conforme, inconnue = modifié.
+  const tExports = async () => { await db.run(`CREATE TABLE IF NOT EXISTS tarif_exports (
+      id SERIAL PRIMARY KEY, empreinte TEXT UNIQUE NOT NULL, code TEXT, edition TEXT, avec_eclates BOOLEAN,
+      taille INTEGER, destinataire TEXT, cree_par TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`); };
+  router.post('/tarif/exports', async (req, res) => {
+    try {
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      await tExports();
+      const b = req.body || {};
+      const emp = String(b.empreinte || '').toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(emp)) return res.status(400).json({ error: 'Empreinte invalide' });
+      const r = await db.get(`INSERT INTO tarif_exports (empreinte, code, edition, avec_eclates, taille, destinataire, cree_par)
+        VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (empreinte) DO UPDATE SET code=EXCLUDED.code RETURNING id, created_at`,
+        [emp, String(b.code || '').slice(0, 30), String(b.edition || '').slice(0, 60), !!b.avec_eclates, parseInt(b.taille) || null,
+         String(b.destinataire || '').slice(0, 200) || null, u.nom || u.email || null]);
+      res.json({ ok: true, id: r.id, le: r.created_at });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.get('/tarif/exports', async (req, res) => {
+    try {
+      if ((res.locals.user || {}).role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      await tExports();
+      res.json(await db.all('SELECT id, code, edition, avec_eclates, taille, destinataire, cree_par, created_at FROM tarif_exports ORDER BY id DESC LIMIT 50'));
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post('/tarif/verifier', async (req, res) => {
+    try {
+      if ((res.locals.user || {}).role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      await tExports();
+      const b = req.body || {};
+      const emp = String(b.empreinte || '').toLowerCase(), code = String(b.code || '').trim().toUpperCase();
+      const ok = await db.get('SELECT id, code, edition, avec_eclates, destinataire, cree_par, created_at FROM tarif_exports WHERE empreinte=$1', [emp]);
+      if (ok) return res.json({ statut: ok.code && code && ok.code !== code ? 'modifie' : 'conforme', export: ok });
+      const orig = code ? await db.get('SELECT id, code, edition, avec_eclates, destinataire, cree_par, created_at FROM tarif_exports WHERE UPPER(code)=$1', [code]) : null;
+      res.json({ statut: orig ? 'modifie' : 'inconnu', export: orig || null });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // Remplacement du tarif par un nouveau fichier JSON (même structure), réservé à l'administrateur
   router.post('/tarif/importer', adminOnly, async (req, res) => {
     try {
