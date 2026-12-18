@@ -71,6 +71,10 @@ function css(){
 .tf-cgv ul{margin:0 0 7px;padding-left:18px}.tf-cgv li{margin-bottom:3px}
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
+.tf-phm{background:#fff;height:230px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--tf-bd);padding:10px}
+.tf-phm img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+.tf-sref{font-size:10.5px;color:var(--tf-t3);margin-top:3px;white-space:normal;line-height:1.3}
+.tf-rs{font-size:11.5px;line-height:1.35}
 .tf-thumb{width:64px;position:relative}
 .tf-thumb img,.tf-vg{width:52px;height:52px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--tf-bd);display:block;cursor:zoom-in}
 .tf-vg{background:#f3f5f7 linear-gradient(90deg,#f3f5f7,#e8ecef,#f3f5f7);cursor:default}.tf-vg.vide{background:#f6f7f8;border-style:dashed}
@@ -129,12 +133,13 @@ function render(root, D, hooks){
     const lpp = m.lpp;
     const ouvert = !!S.ouverts[m.code];
     return `<div class="tf-card" id="tf-m-${e_(m.code)}">
-      <div class="tf-top">${m.photo ? `<img class="tf-ph" src="${m.photo}" alt="${e_(m.nom)}" loading="lazy">` : ''}
+      ${m.photo ? `<div class="tf-phm"><img src="${m.photo}" alt="${e_(m.nom)}" loading="lazy" data-zoom="${e_(m.nom)}" title="Agrandir"></div>` : ''}
+      <div class="tf-top">
         <div style="flex:1;min-width:0"><div class="tf-tt">${e_(m.nom)}</div>
           <span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? 'FRE — Classe B — LPP' : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}
           ${m.ref ? `<div style="font-size:12.5px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}</div></div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
-        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${e_(c.ref)}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
+        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${c.ref_suede ? `<span class="tf-rs" title="${e_(c.tailles_suede ? 'Références Suède par taille — ' + c.tailles_suede : 'Références Suède')}">${c.ref_suede.split(' + ').map(e_).join('<br>+ ')}</span><div class="tf-sref">${c.taille_suede ? 'taille ' + c.taille_suede + ' cm<br>' : ''}devis ${e_(c.ref)}</div>` : e_(c.ref)}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
           ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation, c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table></div>
       <div class="tf-det ${ouvert ? 'on' : ''}">
         ${(m.equipements || []).length ? `<h4>Équipements</h4><ul class="tf-desc" style="columns:2;column-gap:20px">${m.equipements.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
@@ -143,6 +148,7 @@ function render(root, D, hooks){
       </div>
       <div class="tf-foot">
         <button class="tf-b" data-det="${e_(m.code)}"><i class="ti ti-list-details"></i>${ouvert ? 'Masquer les caractéristiques' : 'Caractéristiques'}</button>
+        ${m.lien_web ? `<a class="tf-b" href="${e_(m.lien_web)}" target="_blank" rel="noopener" style="text-decoration:none"><i class="ti ti-world"></i>Voir sur eloflex.fr</a>` : ''}
         ${m.eclate && hooks.ouvrirEclate ? `<button class="tf-b pl" data-mod-ecl="${m.eclate.id}" data-tt="${e_(m.nom)}"><i class="ti ti-schema"></i>Éclaté du ${e_(m.nom.replace('Modèle', 'modèle'))}</button>` : ''}
       </div></div>`;
   };

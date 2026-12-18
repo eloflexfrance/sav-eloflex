@@ -76,10 +76,26 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       if (!d.cgv_sections) { const f = initial(); if (f && f.cgv_sections) { d.cgv_sections = f.cgv_sections; d.cgv_pied = f.cgv_pied; } }
       d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note;
       // Modèles d'éclatés repris dans le tarif : ceux du tarif (par référence, hors « Pre 2022 ») + modèles complémentaires
-      const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
+      const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques, lien_web FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
       const parRef = {};
-      mods.forEach(m => { const k = refBase(m.ref_modele); if (k && !parRef[k]) parRef[k] = { id: m.id, nom: m.nom }; });
+      mods.forEach(m => { const k = refBase(m.ref_modele); if (k && !parRef[k]) parRef[k] = { id: m.id, nom: m.nom, lien_web: m.lien_web || null }; });
       (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || null; if (m.eclate) m.photo = `/api/eclates/${m.eclate.id}/photo`; });   // photo fond blanc des éclatés
+      // Libellé : « équipements de série » → « Nouvelle nomenclature CPAM » (aussi pour un tarif déjà en base)
+      (d.modeles || []).forEach(m => (m.configs || []).forEach(c => { c.designation = String(c.designation || '').replace(/[ée]quipements de s[ée]rie/i, 'Nouvelle nomenclature CPAM'); }));
+      // Références Suède (tableau « Correspondances réf. » de Commande Suède) : taille de série (45 cm, 43 cm pour le R)
+      const corr = await db.all('SELECT ref_pennylane, taille, refs_suede, commentaire FROM suede_correspondances').catch(() => []);
+      const cle = x => String(x || '').toUpperCase().replace(/\s+/g, ' ').trim();
+      (d.modeles || []).forEach(m => (m.configs || []).forEach(c => {
+        const r = cle(c.ref); if (!/-[EOWA]$/.test(r)) return;
+        const lignes = corr.filter(x => cle(x.ref_pennylane) === r);
+        const l = lignes.find(x => x.taille == null) || lignes.find(x => +x.taille === 45) || lignes.find(x => +x.taille === 43)
+          || lignes.sort((a, b) => (+a.taille || 99) - (+b.taille || 99))[0];
+        if (!l) return;
+        const t = l.taille != null ? +l.taille : ((/size (\d{2}) cm/i.exec(l.commentaire || '') || [])[1] || null);
+        c.ref_suede = String(l.refs_suede).replace(/\s*\+\s*/g, ' + '); c.taille_suede = t ? +t : null;
+        c.tailles_suede = lignes.filter(x => x.taille != null).map(x => `${x.taille} cm : ${x.refs_suede}`).join(' · ') || null;
+      }));
+      (d.modeles || []).forEach(m => { if (m.eclate && m.eclate.lien_web) m.lien_web = m.eclate.lien_web; });
       // Modèles hors tarif PDF ajoutés à la demande : H2 et L2 (prix du catalogue de l'appli)
       const cat = await db.all(`SELECT ref, designation, pxht, prix_public_ttc FROM catalogue WHERE designation ILIKE '%fauteuil%'`).catch(() => []);
       for (const code of MODELES_EN_PLUS) {
@@ -94,7 +110,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
           caracteristiques: (car && Array.isArray(car.specs) ? car.specs : []).filter(x => Array.isArray(x) && x.length >= 2).map(x => [String(x[0]), String(x[1])]),
           configs: fauteuils.length ? fauteuils.map(c => ({ designation: c.designation, ref: c.ref, lppr: null, prix_ht: c.pxht != null ? +c.pxht : null, prix_public: c.prix_public_ttc != null ? +c.prix_public_ttc : null }))
             : [{ designation: 'Modèle ' + code, ref: m.ref_modele || '', lppr: null, prix_ht: null, prix_public: null }],
-          eclate: { id: m.id, nom: m.nom } });
+          eclate: { id: m.id, nom: m.nom }, lien_web: m.lien_web || null });
       }
       const inclus = new Set((d.modeles || []).map(m => m.eclate && m.eclate.id).filter(Boolean));
       const ecl = await emplacements(db, inclus);
