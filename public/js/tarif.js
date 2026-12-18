@@ -1,0 +1,141 @@
+// public/js/tarif.js
+// ─────────────────────────────────────────────────────────────────────────────
+// Vue « Tarif distributeurs » de l'appli (et de l'espace distributeur) + export du tarif
+// en fichier HTML autonome (avec ou sans les éclatés). L'affichage est fait par TarifUI (tarif-ui.js).
+// ─────────────────────────────────────────────────────────────────────────────
+(function(){
+'use strict';
+const TF = window._TARIF = window._TARIF || { data: null };
+const $ = id => document.getElementById(id);
+const e_ = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const _toast = (m, ic, c) => (typeof toast === 'function') ? toast(m, ic, c) : alert(m);
+const estDistrib = () => typeof window.estDistributeur === 'function' && window.estDistributeur();
+
+function boutonDevis(){
+  if (typeof window.eclPeutCommander !== 'function' || !window.eclPeutCommander()) return '';
+  const n = typeof window.eclPanierNb === 'function' ? window.eclPanierNb() : 0;
+  return `<button class="btn" onclick="ouvrirPanier()" title="Demande de devis (pièces, accessoires, fauteuils)"><i class="ti ti-file-invoice"></i> Demande de devis <span id="tf-pan-n" style="background:var(--accent,#2e7cf6);color:#fff;border-radius:10px;padding:0 7px;font-size:12px;${n ? '' : 'display:none'}">${n}</span></button>`;
+}
+function majBadge(){ const b = $('tf-pan-n'); if (!b || typeof window.eclPanierNb !== 'function') return; const n = window.eclPanierNb(); b.textContent = n; b.style.display = n ? '' : 'none'; }
+
+async function renderTarif(ttl, c, a){
+  ttl.textContent = 'Tarif distributeurs';
+  a.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${boutonDevis()}
+    ${estDistrib() ? '' : `<button class="btn" onclick="tarifExporter()" title="Fichier HTML autonome à envoyer ou à mettre en ligne"><i class="ti ti-file-export"></i> Exporter en HTML</button>`}</div>`;
+  if (!TF.data) {
+    c.innerHTML = '<div style="padding:20px;color:var(--text2)">Chargement du tarif…</div>';
+    try { TF.data = await API.get('/tarif'); } catch (e) { c.innerHTML = `<div style="padding:20px;color:var(--danger)">${e_(e.message)}</div>`; return; }
+  }
+  ttl.textContent = `Tarif distributeurs — ${TF.data.edition || ''}`;
+  const zone = document.createElement('div'); c.innerHTML = ''; c.appendChild(zone);
+  if (TF.etat) zone._tf = TF.etat;
+  window.TarifUI.render(zone, TF.data, {
+    peutCommander: () => typeof window.eclPeutCommander === 'function' && window.eclPeutCommander(),
+    ajouter: l => { if (typeof window.eclPanierAjouter === 'function') { window.eclPanierAjouter({ ...l, qte: 1, tva: 5.5 }); majBadge(); } },
+    ouvrirEclate: (locs, titre, code) => ouvrirEclate(locs, titre, code),
+    apresRendu: () => { TF.etat = zone._tf; },
+  });
+}
+window.renderTarif = renderTarif;
+
+function ouvrirEclate(locs, titre, code){
+  if (!locs || !locs.length || typeof window.eclOuvrir !== 'function') return;
+  const pref = window.TarifUI.emplacementPrefere(locs, code);
+  if (locs.length === 1) return window.eclOuvrir(pref.modele_id, pref.vue_id, pref.pos);
+  const tri = [pref, ...locs.filter(l => l !== pref)];
+  showModal(`<div class="modal-header"><i class="ti ti-schema" style="color:var(--accent)"></i><h2>${e_(titre)}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body"><p style="margin:0 0 10px;color:var(--text2);font-size:13.5px">Cette pièce figure sur plusieurs éclatés. Lequel ouvrir ?</p>
+      <div style="display:flex;flex-direction:column;gap:6px">${tri.map((l, i) => `<button class="btn" style="justify-content:flex-start;text-align:left" onclick="closeModal();eclOuvrir(${+l.modele_id},${+l.vue_id || 'null'},'${e_(String(l.pos || '')).replace(/'/g, '')}')">
+        <i class="ti ti-schema"></i><b>${e_(l.modele)}</b>${l.vue ? ` — ${e_(l.vue)}` : ''}${l.pos ? ` <span style="color:var(--text3)">(repère ${e_(l.pos)})</span>` : ''}</button>`).join('')}</div></div>`);
+}
+
+// ── Export HTML autonome ───────────────────────────────────────────
+function tarifExporter(){
+  showModal(`<div class="modal-header"><i class="ti ti-file-export" style="color:var(--accent)"></i><h2>Exporter le tarif en HTML</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">
+      <p style="margin:0 0 10px;font-size:13.5px">Un seul fichier <b>.html</b>, consultable hors connexion dans n’importe quel navigateur : tarif complet, recherche, filtre par modèle, demande de devis par e-mail.</p>
+      <label style="display:flex;gap:8px;align-items:flex-start;font-size:13.5px;margin:10px 0"><input type="checkbox" id="tf-x-ecl" checked> <span><b>Inclure les éclatés interactifs</b> des modèles du tarif (L, F, D2, P, R, X, H, C3, K) + H2 et L2<br><span style="color:var(--text3)">Fichier plus lourd (environ 8 à 12 Mo) ; sans les éclatés : moins de 1 Mo.</span></span></label>
+      <div style="font-size:12.5px;color:var(--warning);background:var(--bg);border-radius:8px;padding:8px 10px"><i class="ti ti-alert-triangle"></i> Les prix distributeurs sont lisibles par toute personne qui reçoit le fichier : réservez-le à un envoi ciblé.</div>
+      <div id="tf-x-prog" style="font-size:13px;margin-top:10px;min-height:18px;color:var(--text2)"></div>
+    </div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="tf-x-go" onclick="tarifExporterGo()"><i class="ti ti-download"></i> Générer le fichier</button></div>`);
+}
+async function gzB64(txt){
+  const cs = new Blob([txt]).stream().pipeThrough(new CompressionStream('gzip'));
+  const buf = new Uint8Array(await new Response(cs).arrayBuffer());
+  let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+async function tarifExporterGo(){
+  const prog = $('tf-x-prog'), btn = $('tf-x-go'), avecEcl = $('tf-x-ecl') && $('tf-x-ecl').checked;
+  const P = t => { if (prog) prog.textContent = t; };
+  if (btn) btn.disabled = true;
+  try {
+    P('Lecture du tarif…');
+    const D = JSON.parse(JSON.stringify(TF.data || await API.get('/tarif')));
+    const statique = f => fetch(new URL('js/' + f, location.origin)).then(r => r.text());   // fichiers statiques de l'appli
+    const [ui, auto] = await Promise.all([statique('tarif-ui.js'), statique('tarif-autonome.js')]);
+    const ecl = { modeles: {} };
+    if (avecEcl) {
+      const ids = [...new Set((D.modeles || []).map(m => m.eclate && m.eclate.id).filter(Boolean))];
+      const prixTarif = {};
+      (D.modeles || []).forEach(m => (m.configs || []).forEach(c => prixTarif[window.TarifUI.nRef(c.ref)] = c.prix_ht));
+      (D.accessoires || []).forEach(a => (a.variantes || []).forEach(v => prixTarif[window.TarifUI.nRef(v.ref)] = v.prix_ht));
+      (D.pieces || []).forEach(p => prixTarif[window.TarifUI.nRef(p.ref)] = p.prix_ht);
+      let k = 0;
+      for (const id of ids) {
+        k++; const d = await API.get(`/eclates/${id}`);
+        P(`Éclaté ${d.nom} (${k}/${ids.length})…`);
+        const pages = {};
+        for (const pg of d.pages) pages[pg] = await gzB64(await fetch(`/api/eclates/${id}/pages/${pg}`).then(r => r.text()));
+        ecl.modeles[id] = { id, nom: d.nom, largeur: d.largeur, hauteur: d.hauteur, pages,
+          vues: d.vues.map(v => ({ id: v.id, code: v.code, page: v.page, nom: v.nom_fr || v.assembly_designation || v.nom_en || ('Page ' + v.page), clip: v.clip, reperes: (Array.isArray(v.reperes) ? v.reperes : []).filter(b => !b.deleted).map(b => ({ num: b.num, cx: b.cx, cy: b.cy, r: b.r, w: b.w, h: b.h, px: b.px, py: b.py })) })),
+          lignes: d.lignes.filter(l => !l.cable).map(l => { const r = window.TarifUI.nRef(l.ref);
+            // Prix affiché sur l'éclaté : celui de l'appli (catalogue), comme dans l'interface ; à défaut celui du tarif
+            const pu = l.cat_prix_distrib != null ? +l.cat_prix_distrib : (prixTarif[r] != null ? prixTarif[r] : null);
+            return { v: l.vue_id, pos: l.pos, ref: l.ref || '', des: l.desc_fr || l.cat_designation || l.desc_fr_auto || l.desc_en || '', q: l.qty || '', pu, vc: l.vue_cible || null }; }) };
+      }
+      // Emplacements : seulement vers les éclatés inclus
+      Object.keys(D.eclates || {}).forEach(r => { D.eclates[r] = D.eclates[r].filter(l => ecl.modeles[l.modele_id]); if (!D.eclates[r].length) delete D.eclates[r]; });
+    } else { D.eclates = {}; (D.modeles || []).forEach(m => { m.eclate = null; }); }
+    // Photos servies par l'appli (modèles H2, L2…) : intégrées au fichier
+    for (const m of (D.modeles || [])) {
+      if (m.photo && /^\/api\//.test(m.photo)) {
+        try { const bl = await fetch(new URL(m.photo, location.origin)).then(r => r.blob());
+          m.photo = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(bl); }); } catch (_) { m.photo = null; }
+        if (!/^data:image\//.test(m.photo || '')) m.photo = null;   // pas d'image (page d'erreur, etc.)
+      }
+    }
+    P('Assemblage du fichier…');
+    const json = s => JSON.stringify(s).replace(/</g, '\\u003c');
+    const titre = `${D.titre || 'Tarif distributeurs'} — ${D.edition || ''}`;
+    const html = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${e_(titre)} — Eloflex</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--border:#e2e8f0;--text2:#55606b;--text3:#8a949e;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;color:#1d2530}
+header{background:#1F5C8C;color:#fff;padding:16px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+header h1{font-size:19px;margin:0;flex:1;min-width:220px}header small{display:block;font-weight:500;opacity:.85;font-size:12.5px;margin-top:2px}
+header .hb{background:#fff;color:#1F5C8C;border:none;border-radius:9px;height:36px;padding:0 12px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:13.5px}
+main{max-width:1280px;margin:0 auto;padding:16px}
+</style></head><body>
+<header><h1>Eloflex — ${e_(titre)}<small>${e_(D.validite || '')}</small></h1><button class="hb" id="ta-devis"><i class="ti ti-file-invoice"></i> Demande de devis <span id="ta-n"></span></button></header>
+<main id="ta-root"></main>
+<script type="application/json" id="ta-data">${json(D)}</script>
+<script type="application/json" id="ta-ecl">${json(ecl)}</script>
+<script>${ui.replace(/<\/script/gi, '<\\/script')}</script>
+<script>${auto.replace(/<\/script/gi, '<\\/script')}</script>
+</body></html>`;
+    const blob = new Blob([html], { type: 'text/html' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `Tarif_distributeurs_Eloflex_${String(D.edition || '').replace(/\s+/g, '_')}${avecEcl ? '_avec_eclates' : ''}.html`;
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    P(`Fichier généré (${(blob.size / 1048576).toFixed(1)} Mo).`);
+    _toast('Tarif exporté en HTML', 'ti-check');
+  } catch (e) { P('Erreur : ' + e.message); }
+  finally { if (btn) btn.disabled = false; }
+}
+window.tarifExporter = tarifExporter;
+window.tarifExporterGo = tarifExporterGo;
+})();

@@ -1597,4 +1597,22 @@ async function bonCommandePDF(envoyer){
   }
 }
 Object.assign(window, { ouvrirPanier, panierQte, panierRetirer, viderPanier, bonCommandePDF, panierForm, panierLigneLibre, panierLibre, panierPhotosAjout, panierPhotoRetirer });
+// ── Utilisé par le Tarif distributeurs : ajouter une ligne à la demande de devis, ouvrir une pièce sur l'éclaté ──
+window.eclPanierAjouter = (l) => {
+  const p = panierLire(); const cle = normRef(l.ref) || ('T' + Date.now());
+  const ex = p.find(x => x.cle === cle);
+  if (ex) ex.qte = (parseInt(ex.qte) || 1) + (parseInt(l.qte) || 1);
+  else p.push({ cle, ref: l.ref || '', designation: l.designation || '', modele: l.modele || '', qte: parseInt(l.qte) || 1,
+    pu: l.pu == null || l.pu === '' ? null : +l.pu, tva: l.tva != null ? +l.tva : 5.5 });
+  panierEcrire(p);
+  if (typeof toast === 'function') toast((l.ref ? l.ref + ' — ' : '') + TV('ajouté à la demande de devis'), 'ti-file-plus');
+  return panierNb();
+};
+window.eclPanierNb = () => panierNb();
+window.eclPeutCommander = () => peutCommander();
+window.eclOuvrir = (modeleId, vueId, pos) => {
+  if (E.modeleId !== modeleId) E.data = null;
+  E.modeleId = modeleId; E.vueId = vueId || null; E._pendingSel = pos ? String(pos) : null; E.edit = false;
+  if (typeof setView === 'function') setView('eclates');
+};
 })();

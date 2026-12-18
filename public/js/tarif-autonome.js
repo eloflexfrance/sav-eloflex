@@ -1,0 +1,209 @@
+// public/js/tarif-autonome.js
+// ─────────────────────────────────────────────────────────────────────────────
+// Script du fichier HTML autonome « Tarif distributeurs » (exporté depuis l'appli, recopié tel quel
+// dans le fichier). Fonctionne hors connexion : tarif (TarifUI), éclatés interactifs (pages SVG
+// compressées dans le fichier), demande de devis préparée puis envoyée par e-mail.
+// N'est pas chargé par l'appli elle-même.
+// ─────────────────────────────────────────────────────────────────────────────
+(function(){
+'use strict';
+const D = JSON.parse(document.getElementById('ta-data').textContent);
+const ECL = JSON.parse(document.getElementById('ta-ecl').textContent || '{"modeles":{}}');
+const { e_, eur, nRef } = window.TarifUI;
+const $ = id => document.getElementById(id);
+const CLE = 'eloflex_tarif_devis_' + nRef(D.edition || '');
+const MAIL = 'sav@eloflex.fr';
+
+// ── Styles (fenêtres, éclaté) ──
+const st = document.createElement('style');
+st.textContent = `
+.ta-ov{position:fixed;inset:0;background:rgba(15,23,32,.55);z-index:50;display:flex;align-items:center;justify-content:center;padding:14px}
+.ta-win{background:#fff;border-radius:14px;max-width:880px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.ta-win.big{max-width:none;width:100%;height:100%;max-height:none}
+.ta-hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #e2e8f0}
+.ta-hd h2{font-size:17px;margin:0;flex:1}
+.ta-bd{padding:14px 16px;overflow:auto}
+.ta-btn{border:1px solid #d5dde5;background:#fff;color:#1F5C8C;border-radius:8px;height:34px;padding:0 11px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.ta-btn.pr{background:#1F5C8C;color:#fff;border-color:#1F5C8C}
+.ta-ecl{display:flex;flex:1;min-height:0}
+.ta-paper{flex:1;position:relative;background:#fff;overflow:hidden;cursor:grab}
+.ta-paper svg{width:100%;height:100%;display:block}
+.ta-side{width:380px;border-left:1px solid #e2e8f0;overflow:auto;background:#fafbfc}
+.ta-row{display:flex;gap:10px;padding:9px 12px;border-bottom:1px solid #edf1f4;cursor:pointer;align-items:flex-start}
+.ta-row:hover{background:#eef5fb}.ta-row.on{background:#fff2e6}
+.ta-pos{min-width:30px;height:24px;border-radius:12px;background:#1F5C8C;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;padding:0 6px}
+.ta-tabs{display:flex;gap:4px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #e2e8f0;background:#fafbfc}
+.ta-tabs button{border:1px solid #d5dde5;background:#fff;border-radius:16px;padding:4px 10px;font-size:12.5px;cursor:pointer}
+.ta-tabs button.on{background:#1F5C8C;color:#fff;border-color:#1F5C8C}
+.ta-ring{fill:transparent;stroke:transparent;stroke-width:2;cursor:pointer}
+.ta-ring:hover{stroke:#E8792B;fill:rgba(232,121,43,.12)}
+.ta-ring.on{stroke:#E8792B;stroke-width:3;fill:rgba(232,121,43,.25)}
+.ta-tools{position:absolute;right:10px;bottom:10px;display:flex;gap:6px}
+.ta-tools button{width:34px;height:34px;border-radius:8px;border:1px solid #d5dde5;background:#fff;font-size:17px;cursor:pointer}
+.ta-t{width:100%;border-collapse:collapse;font-size:13px}.ta-t td,.ta-t th{padding:7px 8px;border-bottom:1px solid #edf1f4;text-align:left}
+.ta-t input{width:56px;height:30px;border:1px solid #d5dde5;border-radius:6px;padding:0 6px}
+@media (max-width:820px){.ta-ecl{flex-direction:column}.ta-side{width:auto;border-left:none;border-top:1px solid #e2e8f0;height:42%}}
+`;
+document.head.appendChild(st);
+
+// ── Demande de devis (gardée dans le navigateur) ──
+const lire = () => { try { return JSON.parse(localStorage.getItem(CLE) || '[]') || []; } catch (_) { return window._taP || []; } };
+const ecrire = p => { window._taP = p; try { localStorage.setItem(CLE, JSON.stringify(p)); } catch (_) {} majN(); };
+function majN(){ const n = lire().reduce((s, l) => s + (+l.qte || 0), 0); const b = $('ta-n'); if (b) b.textContent = n ? '(' + n + ')' : ''; }
+function ajouter(l){
+  const p = lire(); const k = nRef(l.ref) || l.designation;
+  const ex = p.find(x => (nRef(x.ref) || x.designation) === k);
+  if (ex) ex.qte = (+ex.qte || 1) + 1; else p.push({ ref: l.ref || '', designation: l.designation || '', modele: l.modele || '', pu: l.pu == null ? null : +l.pu, qte: 1 });
+  ecrire(p); flash((l.ref ? l.ref + ' — ' : '') + 'ajouté à la demande de devis');
+}
+function flash(t){ const d = document.createElement('div'); d.textContent = t;
+  d.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#1d2530;color:#fff;padding:10px 16px;border-radius:10px;z-index:99;font-size:13.5px';
+  document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
+function fenetre(titre, corps, big){
+  fermer();
+  const ov = document.createElement('div'); ov.className = 'ta-ov'; ov.id = 'ta-ov';
+  ov.innerHTML = `<div class="ta-win ${big ? 'big' : ''}"><div class="ta-hd"><h2>${titre}</h2><button class="ta-btn" id="ta-x">✕</button></div>${corps}</div>`;
+  document.body.appendChild(ov);
+  $('ta-x').onclick = fermer; ov.addEventListener('click', ev => { if (ev.target === ov) fermer(); });
+  return ov;
+}
+function fermer(){ const o = $('ta-ov'); if (o) o.remove(); }
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') fermer(); });
+
+function panier(){
+  const p = lire();
+  const tot = p.reduce((s, l) => s + (l.pu != null ? l.pu * (+l.qte || 1) : 0), 0);
+  fenetre('Demande de devis', `<div class="ta-bd">
+    ${p.length ? `<table class="ta-t"><thead><tr><th>Réf.</th><th>Désignation</th><th>Qté</th><th style="text-align:right">Total HT</th><th></th></tr></thead><tbody>
+      ${p.map((l, i) => `<tr><td style="font-family:monospace">${e_(l.ref)}</td><td>${e_(l.designation)}${l.modele ? `<div style="font-size:11.5px;color:#8a949e">${e_(l.modele)}</div>` : ''}</td>
+        <td><input type="number" min="1" value="${+l.qte || 1}" data-q="${i}"></td><td style="text-align:right;white-space:nowrap">${l.pu != null ? eur(l.pu * (+l.qte || 1)) : 'sur devis'}</td>
+        <td><button class="ta-btn" data-del="${i}">✕</button></td></tr>`).join('')}
+      <tr><td colspan="3" style="text-align:right;font-weight:700">Total HT indicatif (hors port)</td><td style="text-align:right;font-weight:700;white-space:nowrap">${eur(tot)}</td><td></td></tr></tbody></table>`
+      : '<p style="color:#55606b">Aucun article pour l’instant : cliquez sur « Devis » à côté d’un fauteuil, d’un accessoire ou d’une pièce.</p>'}
+    <label style="display:block;font-weight:600;font-size:13px;margin:14px 0 4px">Distributeur, référence, adresse de livraison, informations complémentaires</label>
+    <textarea id="ta-com" rows="5" style="width:100%;border:1px solid #d5dde5;border-radius:8px;padding:8px;font:inherit">${e_((() => { try { return localStorage.getItem(CLE + '_com') || ''; } catch (_) { return ''; } })())}</textarea>
+    <p style="font-size:12px;color:#8a949e">Montants indicatifs, tarifs distributeur HT, hors frais de port. Eloflex vous adresse le devis définitif.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+      ${p.length ? '<button class="ta-btn" id="ta-vider" style="margin-right:auto">Vider</button>' : ''}
+      <button class="ta-btn" id="ta-copier">Copier</button>
+      <button class="ta-btn pr" id="ta-mail">Envoyer par e-mail à ${MAIL}</button></div></div>`);
+  document.querySelectorAll('[data-q]').forEach(inp => inp.onchange = () => { const q = lire(); q[+inp.dataset.q].qte = Math.max(1, parseInt(inp.value) || 1); ecrire(q); panier(); });
+  document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const q = lire(); q.splice(+b.dataset.del, 1); ecrire(q); panier(); });
+  const com = $('ta-com'); com.oninput = () => { try { localStorage.setItem(CLE + '_com', com.value); } catch (_) {} };
+  // Pas de confirm() (bloqué dans certains aperçus de fichiers) : 2e clic pour confirmer
+  if ($('ta-vider')) $('ta-vider').onclick = () => { const b = $('ta-vider');
+    if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : tout vider ?'; b.style.color = '#b42318'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Vider'; b.style.color = ''; } }, 4000); return; }
+    ecrire([]); try { localStorage.removeItem(CLE + '_com'); } catch (_) {} panier(); flash('Demande de devis vidée'); };
+  const texte = () => {
+    const q = lire();
+    return `Bonjour,\n\nMerci de nous établir un devis pour :\n\n${q.map(l => `- ${l.qte} x ${l.ref ? l.ref + ' — ' : ''}${l.designation}${l.modele ? ' (' + l.modele + ')' : ''}${l.pu != null ? ' — ' + eur(l.pu) + ' HT l’unité' : ''}`).join('\n')}\n\n${com.value ? com.value + '\n\n' : ''}Cordialement`;
+  };
+  $('ta-copier').onclick = async () => { try { await navigator.clipboard.writeText(texte()); flash('Demande copiée'); } catch (_) { flash('Copie impossible'); } };
+  $('ta-mail').onclick = () => { location.href = `mailto:${MAIL}?subject=${encodeURIComponent('Demande de devis — tarif distributeurs ' + (D.edition || ''))}&body=${encodeURIComponent(texte())}`; };
+}
+$('ta-devis').onclick = panier;
+
+// ── Éclatés ──
+const cacheSvg = {};
+async function svgPage(m, page){
+  const k = m.id + ':' + page; if (cacheSvg[k]) return cacheSvg[k];
+  const bin = Uint8Array.from(atob(m.pages[page] || ''), c => c.charCodeAt(0));
+  const txt = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return (cacheSvg[k] = txt);
+}
+function expandPos(p){
+  const out = [];
+  String(p || '').split(/[,\s]+/).forEach(part => { if (!part) return; const m = part.match(/^(\d+)[-–](\d+)$/);
+    if (m) { const a = +m[1], b = +m[2]; if (b > a && b - a < 60) for (let k = a; k <= b; k++) out.push(String(k)); }
+    else { const n = part.replace(/[^0-9]/g, ''); if (n) out.push(n); } });
+  return out;
+}
+function ouvrirEclate(locs, titre, code){
+  if (!locs || !locs.length) return;
+  const dispo = locs.filter(l => ECL.modeles[l.modele_id]);
+  if (!dispo.length) return flash('Éclaté non inclus dans ce fichier');
+  const pref = window.TarifUI.emplacementPrefere(dispo, code);
+  if (dispo.length === 1) return viewer(pref.modele_id, pref.vue_id, pref.pos);
+  const tri = [pref, ...dispo.filter(l => l !== pref)];
+  fenetre(e_(titre), `<div class="ta-bd"><p style="margin:0 0 10px;color:#55606b">Cette pièce figure sur plusieurs éclatés :</p>
+    ${tri.map((l, i) => `<button class="ta-btn" style="display:flex;width:100%;margin-bottom:6px;justify-content:flex-start" data-i="${i}"><b>${e_(l.modele)}</b>${l.vue ? ' — ' + e_(l.vue) : ''}</button>`).join('')}</div>`);
+  document.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const l = tri[+b.dataset.i]; viewer(l.modele_id, l.vue_id, l.pos); });
+}
+function viewer(modeleId, vueId, pos){
+  const m = ECL.modeles[modeleId]; if (!m) return flash('Éclaté non inclus dans ce fichier');
+  const V = { m, vue: m.vues.find(v => v.id === vueId) || m.vues[0], sel: null };
+  fenetre('Éclaté — ' + e_(m.nom), `<div class="ta-tabs" id="ta-vt"></div><div class="ta-ecl"><div class="ta-paper" id="ta-paper"></div><div class="ta-side" id="ta-side"></div></div>`, true);
+  const tabs = () => { $('ta-vt').innerHTML = m.vues.map(v => `<button data-v="${v.id}" class="${v === V.vue ? 'on' : ''}">${e_(v.nom)}</button>`).join('');
+    $('ta-vt').querySelectorAll('button').forEach(b => b.onclick = () => { V.vue = m.vues.find(v => v.id === +b.dataset.v); show(null); }); };
+  let svg, vb, fit;
+  const applyVB = () => svg && svg.setAttribute('viewBox', vb.map(n => n.toFixed(2)).join(' '));
+  async function show(selPos){
+    tabs();
+    const v = V.vue, paper = $('ta-paper'); paper.innerHTML = '<div style="padding:30px;color:#888">Chargement…</div>';
+    const txt = await svgPage(m, v.page); if (V.vue !== v) return;
+    paper.innerHTML = txt + '<div class="ta-tools"><button id="ta-zi">+</button><button id="ta-zo">−</button><button id="ta-zf">⤢</button></div>';
+    svg = paper.querySelector('svg'); if (!svg) return;
+    svg.removeAttribute('width'); svg.removeAttribute('height'); svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    const W = +m.largeur || 842, H = +m.hauteur || 596, [x0, y0, x1, y1] = v.clip || [0, 0, W, H];
+    fit = [x0, y0, x1 - x0, y1 - y0]; vb = fit.slice();
+    const ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'g');
+    [[0, 0, W, y0], [0, y1, W, H - y1], [0, y0, x0, y1 - y0], [x1, y0, W - x1, y1 - y0]].forEach(r => { if (r[2] <= 0 || r[3] <= 0) return;
+      const re = document.createElementNS(ns, 'rect'); re.setAttribute('x', r[0]); re.setAttribute('y', r[1]); re.setAttribute('width', r[2]); re.setAttribute('height', r[3]); re.setAttribute('fill', '#fff'); g.appendChild(re); });
+    svg.appendChild(g);
+    const ov = document.createElementNS(ns, 'g');
+    ov.innerHTML = v.reperes.map(b => b.w && b.h
+      ? `<rect class="ta-ring" data-num="${e_(b.num)}" x="${b.cx - b.w / 2 - 2.5}" y="${b.cy - b.h / 2 - 2.5}" width="${b.w + 5}" height="${b.h + 5}" rx="5"/>`
+      : `<circle class="ta-ring" data-num="${e_(b.num)}" cx="${b.cx}" cy="${b.cy}" r="${(+b.r || 6) + 2.5}"/>`).join('');
+    svg.appendChild(ov);
+    ov.querySelectorAll('.ta-ring').forEach(el => el.addEventListener('click', ev => { ev.stopPropagation();
+      const it = lignes().find(l => l.vc && l.nums.includes(el.dataset.num)); const vc = it && m.vues.find(x => x.code === it.vc);
+      if (vc) { V.vue = vc; return show(null); }
+      select(el.dataset.num, true); }));
+    applyVB(); liste(); bind();
+    if (selPos) { const it = lignes().find(l => l.pos === String(selPos)) || lignes().find(l => l.nums.includes(expandPos(selPos)[0])); if (it) select(it.nums[0] || it.pos, true, true); }
+  }
+  const lignes = () => m.lignes.filter(l => l.v === V.vue.id).map(l => ({ ...l, nums: expandPos(l.pos) }));
+  function liste(){
+    const ls = lignes().sort((a, b) => (parseInt(a.pos) || 999) - (parseInt(b.pos) || 999));
+    $('ta-side').innerHTML = ls.length ? ls.map((l, i) => `<div class="ta-row" data-i="${i}" data-nums="${e_(l.nums.join(' '))}"><span class="ta-pos">${e_(l.pos || '•')}</span>
+      <div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13.5px">${e_(l.des)}</div>
+        <div style="font-size:12px;color:#55606b;font-family:monospace">${e_(l.ref)}${l.q ? ` · qté ${e_(l.q)}` : ''}</div>
+        <div style="display:flex;gap:8px;align-items:center;margin-top:5px"><b style="color:#1F5C8C">${l.pu != null ? eur(l.pu) + ' HT' : 'sur devis'}</b>
+          ${l.ref ? `<button class="ta-btn" style="height:28px" data-add="${i}">+ Devis</button>` : ''}</div></div></div>`).join('')
+      : '<div style="padding:16px;color:#8a949e">Aucune pièce sur cette vue.</div>';
+    $('ta-side').querySelectorAll('.ta-row').forEach(r => r.onclick = () => { const l = ls[+r.dataset.i]; if (l.nums.length) select(l.nums[0], false, true); });
+    $('ta-side').querySelectorAll('[data-add]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const l = ls[+b.dataset.add]; ajouter({ ref: l.ref, designation: l.des, modele: m.nom, pu: l.pu }); });
+  }
+  function select(num, scroll, zoom){
+    const its = lignes().filter(l => l.nums.includes(String(num)));
+    const nums = new Set(its.flatMap(l => l.nums).concat([String(num)]));
+    svg.querySelectorAll('.ta-ring').forEach(el => el.classList.toggle('on', nums.has(el.dataset.num)));
+    $('ta-side').querySelectorAll('.ta-row').forEach(r => r.classList.toggle('on', r.dataset.nums.split(' ').some(n => nums.has(n))));
+    if (scroll) { const r = $('ta-side').querySelector('.ta-row.on'); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    if (zoom) { const bs = V.vue.reperes.filter(b => nums.has(String(b.num))); if (!bs.length) return;
+      const xs = bs.flatMap(b => [b.cx, b.px != null ? b.px : b.cx]), ys = bs.flatMap(b => [b.cy, b.py != null ? b.py : b.cy]);
+      const w = Math.max(Math.max(...xs) - Math.min(...xs) + 80, fit[2] * .45), h = Math.max(Math.max(...ys) - Math.min(...ys) + 80, fit[3] * .45);
+      vb = [(Math.min(...xs) + Math.max(...xs)) / 2 - w / 2, (Math.min(...ys) + Math.max(...ys)) / 2 - h / 2, w, h]; applyVB(); }
+  }
+  function bind(){
+    const paper = $('ta-paper');
+    const toSvg = (cx, cy) => { const r = paper.getBoundingClientRect(); const sc = Math.max(vb[2] / r.width, vb[3] / r.height);
+      const ox = (r.width * sc - vb[2]) / 2, oy = (r.height * sc - vb[3]) / 2; return [vb[0] - ox + (cx - r.left) * sc, vb[1] - oy + (cy - r.top) * sc, sc]; };
+    const zoom = (f, cx, cy) => { const [sx, sy] = toSvg(cx, cy); const w = Math.min(Math.max(vb[2] * f, fit[2] / 10), fit[2] * 1.4), h = w * vb[3] / vb[2];
+      vb = [sx - (sx - vb[0]) * w / vb[2], sy - (sy - vb[1]) * h / vb[3], w, h]; applyVB(); };
+    paper.addEventListener('wheel', ev => { ev.preventDefault(); zoom(ev.deltaY > 0 ? 1.15 : 1 / 1.15, ev.clientX, ev.clientY); }, { passive: false });
+    let drag = null;
+    paper.addEventListener('pointerdown', ev => { if (ev.target.closest('.ta-tools')) return; drag = { x: ev.clientX, y: ev.clientY, vb: vb.slice(), sc: toSvg(ev.clientX, ev.clientY)[2] }; });
+    window.addEventListener('pointermove', ev => { if (!drag) return; vb = [drag.vb[0] - (ev.clientX - drag.x) * drag.sc, drag.vb[1] - (ev.clientY - drag.y) * drag.sc, drag.vb[2], drag.vb[3]]; applyVB(); });
+    window.addEventListener('pointerup', () => { drag = null; });
+    const r = () => paper.getBoundingClientRect();
+    $('ta-zi').onclick = () => zoom(1 / 1.3, r().left + r().width / 2, r().top + r().height / 2);
+    $('ta-zo').onclick = () => zoom(1.3, r().left + r().width / 2, r().top + r().height / 2);
+    $('ta-zf').onclick = () => { vb = fit.slice(); applyVB(); };
+  }
+  show(pos);
+}
+
+window.TarifUI.render($('ta-root'), D, { peutCommander: () => true, ajouter, ouvrirEclate });
+majN();
+})();

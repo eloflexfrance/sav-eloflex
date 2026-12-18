@@ -132,6 +132,7 @@ const PERM_FALLBACK = {
 
 function hasAccess(module) {
   if (module === 'logs') return isAdmin() || hasAccess('dashboard'); // Journal d'activité : pas pour les accès restreints
+  if (module === 'tarif') return hasAccess('eclates');                 // Tarif distributeurs : avec les éclatés
   if (isAdmin()) return true;
   const perms = CURRENT_USER?.permissions || {};
   let p = perms[module];
@@ -380,6 +381,7 @@ async function render(){
     else if(STATE.view==='catalogue')     await renderCatalogue(ttl,c,a);
     else if(STATE.view==='inventaire')    await renderInventaire(ttl,c,a);
     else if(STATE.view==='eclates')       await renderEclates(ttl,c,a);
+    else if(STATE.view==='tarif')         await renderTarif(ttl,c,a);
     else if(STATE.view==='commande-suede') await renderCommandeSuede(ttl,c,a);
     else if(STATE.view==='rapports')      await renderRapports(ttl,c,a);
     else if(STATE.view==='alertes')       await renderAlertes(ttl,c,a);

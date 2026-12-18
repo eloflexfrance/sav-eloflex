@@ -141,6 +141,7 @@ function moduleFromPath(p) {
   if (p.startsWith('/commandes'))                   return 'commandes';
   if (p.startsWith('/produits')||p.startsWith('/catalogue')) return 'catalogue';
   if (p.startsWith('/eclates'))                     return 'eclates';
+  if (p.startsWith('/tarif'))                       return 'eclates';   // Tarif distributeurs : mêmes droits que les éclatés
   if (p.startsWith('/inventaires'))                 return 'catalogue';
   if (p.startsWith('/rapports')||p.startsWith('/export')) return 'rapports';
   if (p.startsWith('/alertes'))                     return 'alertes';
@@ -6758,6 +6759,7 @@ function _typeCustomer(c) {
 // Colonnes : ID source, ID Pennylane, Nom, Type, SIREN Pennylane, N° TVA Pennylane, Adresse, CP, Ville + champ type brut.
 // Contrôle des noms : fiches + demandes d'info ↔ Pennylane (adresse, téléphone, e-mails)
 require('./controle-noms')(router, { db, adminOnly });
+require('./tarif-distributeurs')(router, { db, adminOnly });
 
 router.get('/admin/pennylane-customers-export.xlsx', adminOnly, async (req, res) => {
   try {
