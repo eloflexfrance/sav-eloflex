@@ -483,7 +483,7 @@ function monterApi(router, deps) {
 // Liste blanche des routes /api accessibles à une session « distributeur »
 function routeAutoriseeDistributeur(method, p) {
   if (method === 'GET') {
-    return /^\/eclates(\/\d+(\/photo|\/pages\/\d+)?|\/par-ref\/[^/]+)?$/.test(p) || p === '/espace/moi' || p === '/auth/me' || p === '/tarif';
+    return /^\/eclates(\/\d+(\/photo|\/pages\/\d+)?|\/par-ref\/[^/]+)?$/.test(p) || p === '/espace/moi' || p === '/auth/me' || p === '/tarif' || /^\/tarif\/image\/[^/]+$/.test(p);
   }
   if (method === 'POST') return p === '/espace/bon-commande' || p === '/auth/logout';
   return false;

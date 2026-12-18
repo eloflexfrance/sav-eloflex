@@ -40,7 +40,7 @@ function css(){
 .tf-grid.tf-ga>.tf-card>.tf-tw{align-self:start}
 @supports not (grid-template-rows:subgrid){.tf-grid.tf-ga>.tf-card{display:flex;grid-row:auto}.tf-grid.tf-ga .tf-top{min-height:150px}}
 .tf-top{display:flex;gap:14px;padding:14px}
-.tf-ph{width:150px;height:112px;flex-shrink:0;border-radius:10px;object-fit:cover;background:#fff}
+.tf-ph{width:150px;height:112px;flex-shrink:0;border-radius:10px;object-fit:contain;background:#fff}
 .tf-acc .tf-ph{width:96px;height:96px;object-fit:contain}
 .tf-tt{font-size:18px;font-weight:800}
 .tf-cl{display:inline-block;font-size:11.5px;font-weight:700;border-radius:20px;padding:2px 9px;margin:4px 6px 0 0;background:#e6f0fb;color:var(--tf-acc)}
@@ -71,6 +71,14 @@ function css(){
 .tf-cgv ul{margin:0 0 7px;padding-left:18px}.tf-cgv li{margin-bottom:3px}
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
+.tf-thumb{width:64px;position:relative}
+.tf-thumb img,.tf-vg{width:52px;height:52px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--tf-bd);display:block;cursor:zoom-in}
+.tf-vg{background:#f3f5f7 linear-gradient(90deg,#f3f5f7,#e8ecef,#f3f5f7);cursor:default}.tf-vg.vide{background:#f6f7f8;border-style:dashed}
+.tf-cam{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:6px;border:1px solid var(--tf-bd);background:#fff;cursor:pointer;font-size:12px;padding:0;display:flex;align-items:center;justify-content:center}
+.tf-cam .ti+.tf-mini{display:none!important}
+.tf-lb{position:fixed;inset:0;background:rgba(10,15,20,.75);z-index:80;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:20px;cursor:zoom-out}
+.tf-lb img{max-width:min(92vw,720px);max-height:80vh;background:#fff;border-radius:12px;object-fit:contain}
+.tf-lb div{color:#fff;font-size:14px;font-weight:600}
 .tf-in{width:92px;height:30px;border:1.5px solid var(--tf-bd);border-radius:7px;padding:0 7px;text-align:right;font-size:13px;font-weight:700;background:#fffdf5;color:inherit}
 /* Carte étroite (3 colonnes, petit écran…) : boutons compacts, colonnes resserrées, rien de masqué */
 @container (max-width:620px){
@@ -82,7 +90,7 @@ function css(){
   .tf-b{height:28px;padding:0 7px;font-size:12px}
   .tf-b .ti,.tf-b .tf-lbl{display:none}.tf-b .tf-mini{display:inline}
 }
-@media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:180px}}
+@media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:200px}}
 `;
   document.head.appendChild(s);
 }
@@ -160,9 +168,18 @@ function render(root, D, hooks){
   // ── Pièces détachées ──
   const pcs = (D.pieces || []).filter(p => (!S.modele || !mentionneModele(p.designation) || pourModele(p.designation, S.modele)) && match(p.designation, p.ref, p.categorie));
   const cats = [...new Set(pcs.map(p => p.categorie))];
-  const htmlPieces = cats.length ? `<div class="tf-card"><div class="tf-tw"><table class="tf-t"><thead><tr><th>Désignation (l’unité)</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public moyen TTC</th><th></th></tr></thead><tbody>
-    ${cats.map(cat => `<tr><td colspan="5" style="background:var(--tf-bg);font-weight:800;color:var(--tf-acc);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em">${e_(cat)}</td></tr>`
-      + pcs.filter(p => p.categorie === cat).map(p => `<tr><td>${e_(p.designation)}</td><td class="tf-ref">${e_(p.ref)}</td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
+  const vgCache = root._vg = root._vg || {};
+  const vignette = p => {
+    const src = p.photo || p.img || p.vignette || vgCache[nRef(p.ref)];
+    const locs = ecl[nRef(p.ref)];
+    const camera = edit && hooks.choisirImage ? `<button class="tf-cam" data-img="${e_(p.ref)}" title="Ajouter / remplacer la photo"><i class="ti ti-camera"></i><span class="tf-mini" style="display:inline">📷</span></button>` : '';
+    if (src) return `<td class="tf-thumb"><img src="${e_(src)}" alt="" loading="lazy" data-zoom="${e_(p.designation)}" title="Agrandir">${camera}</td>`;
+    if (locs && locs.length && hooks.vignette) return `<td class="tf-thumb"><div class="tf-vg" data-vg="${e_(nRef(p.ref))}"></div>${camera}</td>`;
+    return `<td class="tf-thumb"><div class="tf-vg vide"></div>${camera}</td>`;
+  };
+  const htmlPieces = cats.length ? `<div class="tf-card"><div class="tf-tw"><table class="tf-t tf-tp"><thead><tr><th style="width:64px"></th><th>Désignation (l’unité)</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public moyen TTC</th><th></th></tr></thead><tbody>
+    ${cats.map(cat => `<tr><td colspan="6" style="background:var(--tf-bg);font-weight:800;color:var(--tf-acc);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em">${e_(cat)}</td></tr>`
+      + pcs.filter(p => p.categorie === cat).map(p => `<tr>${vignette(p)}<td>${e_(p.designation)}</td><td class="tf-ref">${e_(p.ref)}</td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
         <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}</td></tr>`).join('')).join('')}
     </tbody></table></div></div>` : '';
 
@@ -229,9 +246,29 @@ function render(root, D, hooks){
     inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sauver(); } if (ev.key === 'Escape') { inp.value = inp.dataset.init; inp.blur(); } });
     inp.addEventListener('change', sauver);
   });
+  // Vignettes tirées des éclatés (pièces sans photo) : calculées à la demande, une seule fois
+  root.querySelectorAll('[data-vg]').forEach(async el => {
+    const r = el.dataset.vg; if (vgCache[r] === null) return;
+    try {
+      const src = vgCache[r] || await hooks.vignette(window.TarifUI.emplacementPrefere(ecl[r], S.modele));
+      vgCache[r] = src || null;
+      if (src && el.isConnected) el.outerHTML = `<img src="${src}" alt="" data-zoom="" title="Agrandir (schéma de l’éclaté)">`;
+      else if (el.isConnected) el.classList.add('vide');
+    } catch (_) { vgCache[r] = null; if (el.isConnected) el.classList.add('vide'); }
+  });
+  if (!root._lbOk) root._lbOk = true, root.addEventListener('click', ev => {
+    const im = ev.target.closest && ev.target.closest('img[data-zoom]'); if (!im || !root.contains(im)) return;
+    const lb = document.createElement('div'); lb.className = 'tf-lb';
+    lb.innerHTML = `<img src="${im.getAttribute('src')}" alt=""><div>${e_(im.dataset.zoom || '')}</div>`;
+    lb.onclick = () => lb.remove(); document.body.appendChild(lb);
+  });
+  root.querySelectorAll('[data-img]').forEach(b => b.addEventListener('click', async () => {
+    try { const r = await hooks.choisirImage(b.dataset.img); if (r) { majPhoto(D, b.dataset.img, r); delete vgCache[nRef(b.dataset.img)]; render(root, D, hooks); } } catch (_) {}
+  }));
   if (hooks.apresRendu) hooks.apresRendu();
 }
 
+function majPhoto(D, ref, src){ const r = nRef(ref); (D.pieces || []).forEach(p => { if (nRef(p.ref) === r) { p.photo = src; delete p.img; } }); }
 // Mise à jour locale d'un prix (même règle que le serveur : toutes les lignes portant la référence)
 function majLocal(D, ref, champ, val){
   const r = nRef(ref);

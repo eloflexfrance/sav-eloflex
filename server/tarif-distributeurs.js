@@ -79,7 +79,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
       const parRef = {};
       mods.forEach(m => { const k = refBase(m.ref_modele); if (k && !parRef[k]) parRef[k] = { id: m.id, nom: m.nom }; });
-      (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || null; });
+      (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || null; if (m.eclate) m.photo = `/api/eclates/${m.eclate.id}/photo`; });   // photo fond blanc des éclatés
       // Modèles hors tarif PDF ajoutés à la demande : H2 et L2 (prix du catalogue de l'appli)
       const cat = await db.all(`SELECT ref, designation, pxht, prix_public_ttc FROM catalogue WHERE designation ILIKE '%fauteuil%'`).catch(() => []);
       for (const code of MODELES_EN_PLUS) {
@@ -104,6 +104,9 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       (d.pieces || []).forEach(p => refs.add(norm(p.ref)));
       const eclates = {};
       refs.forEach(r => { if (ecl[r]) eclates[r] = ecl[r]; });
+      // Photos des pièces : photo propre au tarif, sinon photo de l'article du catalogue (servie par /tarif/image/:ref)
+      const avecImg = new Set((await db.all(`SELECT regexp_replace(UPPER(ref),'[^A-Z0-9]','','g') AS r FROM catalogue WHERE image_data IS NOT NULL AND image_data <> ''`).catch(() => [])).map(x => x.r));
+      (d.pieces || []).forEach(p => { if (!p.photo && avecImg.has(norm(p.ref))) p.img = `/api/tarif/image/${encodeURIComponent(p.ref)}`; });
       res.json({ id: t.id, nom: t.nom, edition: t.edition, maj: t.created_at, ...d, eclates });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -142,6 +145,39 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         }
       }
       res.json({ ok: true, tarif: n, catalogue: cat });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Photo d'une pièce (article du catalogue), accessible aussi depuis l'espace distributeur
+  router.get('/tarif/image/:ref', async (req, res) => {
+    try {
+      const row = await db.get(`SELECT image_data FROM catalogue WHERE regexp_replace(UPPER(ref),'[^A-Z0-9]','','g')=$1 AND image_data IS NOT NULL AND image_data <> '' LIMIT 1`, [norm(req.params.ref)]);
+      const m = row && String(row.image_data).match(/^data:([^;]+);base64,(.*)$/);
+      if (!m) return res.status(404).send('Pas d’image');
+      res.set('Content-Type', m[1]); res.set('Cache-Control', 'private, max-age=300');
+      res.send(Buffer.from(m[2], 'base64'));
+    } catch (e) { res.status(500).send('Erreur image'); }
+  });
+  // Ajout / remplacement de la photo d'une pièce depuis la page Tarif : enregistrée sur l'article du catalogue
+  // (donc visible partout dans l'appli) ; si la référence n'est pas au catalogue, gardée dans le tarif.
+  router.post('/tarif/image', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const b = req.body || {}, r = norm(b.ref), data = String(b.data || '');
+      if (!r) return res.status(400).json({ error: 'Référence manquante' });
+      if (data && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) return res.status(400).json({ error: 'Image invalide' });
+      if (data.length > 3 * 1024 * 1024) return res.status(400).json({ error: 'Image trop lourde (3 Mo max)' });
+      const rows = await db.all(`UPDATE catalogue SET image_data=$2, updated_at=NOW() WHERE regexp_replace(UPPER(ref),'[^A-Z0-9]','','g')=$1 RETURNING id`, [r, data || null]);
+      let tarif = 0;
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (t) {
+        const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+        (d.pieces || []).forEach(p => { if (norm(p.ref) === r) { if (rows.length || !data) delete p.photo; else p.photo = data; tarif++; } });
+        if (tarif) await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      }
+      res.json({ ok: true, catalogue: rows.length, tarif });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 

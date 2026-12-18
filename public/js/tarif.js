@@ -36,12 +36,70 @@ async function renderTarif(ttl, c, a){
     // Modification des prix : équipe ayant le droit d'écriture sur le catalogue (jamais l'espace distributeur)
     sauverPrix: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates'))
       ? p => API.put('/tarif/prix', p) : null,
+    vignette: loc => vignetteEclate(loc),
+    choisirImage: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? ref => choisirImage(ref) : null,
     message: (m, err) => _toast(m, err ? 'ti-alert-circle' : 'ti-check', err ? 'var(--danger)' : undefined),
     apresRendu: () => { TF.etat = zone._tf; },
   });
 }
 window.renderTarif = renderTarif;
 
+// ── Vignette d'une pièce tirée de l'éclaté (zone du repère, recadrée) ──
+const ECL_C = TF.eclC = TF.eclC || {}, PAGE_C = TF.pageC = TF.pageC || {};
+function expandPos(p){
+  const out = [];
+  String(p || '').split(/[,\s]+/).forEach(part => { if (!part) return; const m = part.match(/^(\d+)[-–](\d+)$/);
+    if (m) { const a = +m[1], b = +m[2]; if (b > a && b - a < 60) for (let k = a; k <= b; k++) out.push(String(k)); }
+    else { const n = part.replace(/[^0-9]/g, ''); if (n) out.push(n); } });
+  return out;
+}
+async function imagePage(id, page, W, H){
+  const k = id + ':' + page;
+  if (!PAGE_C[k]) PAGE_C[k] = (async () => {
+    let txt = await fetch(new URL(`api/eclates/${id}/pages/${page}`, location.origin)).then(r => r.text());
+    txt = txt.replace(/<svg\b([^>]*)>/, (m, a) => '<svg' + a.replace(/\s(width|height)="[^"]*"/g, '') + ` width="${W}" height="${H}">`);
+    const url = URL.createObjectURL(new Blob([txt], { type: 'image/svg+xml' }));
+    const img = new Image(); img.src = url; await img.decode(); return img;
+  })();
+  return PAGE_C[k];
+}
+async function vignetteEclate(loc){
+  if (!loc || !loc.modele_id) return null;
+  const d = await (ECL_C[loc.modele_id] = ECL_C[loc.modele_id] || API.get(`/eclates/${loc.modele_id}`));
+  const v = d.vues.find(x => x.id === loc.vue_id) || d.vues[0]; if (!v) return null;
+  const nums = new Set(expandPos(loc.pos));
+  const reps = (Array.isArray(v.reperes) ? v.reperes : []).filter(b => !b.deleted && nums.has(String(b.num)));
+  if (!reps.length) return null;
+  const pts = reps.map(b => b.px != null ? [b.px, b.py] : [b.cx, b.cy]);
+  const cx = pts.reduce((a, p) => a + p[0], 0) / pts.length, cy = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+  const W = +d.largeur || 842, H = +d.hauteur || 596, side = Math.min(W, H) * 0.18;
+  const img = await imagePage(d.id, v.page, W, H);
+  const c = document.createElement('canvas'); c.width = c.height = 200;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 200, 200);
+  g.drawImage(img, cx - side / 2, cy - side / 2, side, side, 0, 0, 200, 200);
+  g.strokeStyle = 'rgba(232,121,43,.9)'; g.lineWidth = 3; g.beginPath(); g.arc(100, 100, 16, 0, Math.PI * 2); g.stroke();
+  return c.toDataURL('image/jpeg', 0.8);
+}
+// ── Photo d'une pièce : choisie sur le poste, réduite, enregistrée sur l'article du catalogue ──
+function choisirImage(ref){
+  return new Promise(ok => {
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+    inp.onchange = async () => {
+      const f = inp.files && inp.files[0]; if (!f) return ok(null);
+      try {
+        const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
+        const k = Math.min(1, 800 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        const data = c.toDataURL('image/jpeg', 0.82);
+        const r = await API.post('/tarif/image', { ref, data });
+        _toast(`${ref} : photo enregistrée${r.catalogue ? ' sur l’article du catalogue' : ' dans le tarif (référence absente du catalogue)'}`, 'ti-check');
+        ok(data);
+      } catch (e) { _toast('Erreur : ' + e.message, 'ti-alert-circle', 'var(--danger)'); ok(null); }
+    };
+    inp.click();
+  });
+}
 function ouvrirEclate(locs, titre, code){
   if (!locs || !locs.length || typeof window.eclOuvrir !== 'function') return;
   const pref = window.TarifUI.emplacementPrefere(locs, code);
@@ -111,6 +169,19 @@ async function tarifExporterGo(){
       // Emplacements : seulement vers les éclatés inclus
       Object.keys(D.eclates || {}).forEach(r => { D.eclates[r] = D.eclates[r].filter(l => ecl.modeles[l.modele_id]); if (!D.eclates[r].length) delete D.eclates[r]; });
     } else { D.eclates = {}; (D.modeles || []).forEach(m => { m.eclate = null; }); }
+    // Pièces : photo de l'article (intégrée) ou, à défaut, vignette tirée de l'éclaté
+    const enDataUrl = async u => { const bl = await fetch(new URL(u, location.origin)).then(r => r.blob());
+      const v = await new Promise(ok => { const fr = new FileReader(); fr.onload = () => ok(fr.result); fr.onerror = () => ok(null); fr.readAsDataURL(bl); });
+      return /^data:image\//.test(v || '') ? v : null; };
+    let kp = 0;
+    for (const p of (D.pieces || [])) {
+      kp++; if (kp % 10 === 0) P(`Images des pièces (${kp}/${D.pieces.length})…`);
+      try {
+        if (p.img && !p.photo) { p.photo = await enDataUrl(p.img); delete p.img; }
+        if (!p.photo) { const locs = (TF.data.eclates || {})[window.TarifUI.nRef(p.ref)];
+          if (locs && locs.length) p.vignette = await vignetteEclate(window.TarifUI.emplacementPrefere(locs, '')); }
+      } catch (_) {}
+    }
     // Photos servies par l'appli (modèles H2, L2…) : intégrées au fichier
     for (const m of (D.modeles || [])) {
       if (m.photo && /^\/api\//.test(m.photo)) {
