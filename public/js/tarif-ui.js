@@ -63,6 +63,7 @@ function css(){
 .tf-cgv{white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--tf-t2);column-width:320px;column-gap:28px}
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
+.tf-in{width:92px;height:30px;border:1.5px solid var(--tf-bd);border-radius:7px;padding:0 7px;text-align:right;font-size:13px;font-weight:700;background:#fffdf5;color:inherit}
 @media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:180px}.tf-t th:nth-child(3),.tf-t td:nth-child(3){display:none}}
 `;
   document.head.appendChild(s);
@@ -86,6 +87,11 @@ function render(root, D, hooks){
   const q = sansAccent(S.q).trim();
   const match = (...txt) => !q || q.split(/\s+/).every(w => sansAccent(txt.join(' ')).includes(w) || nRef(txt.join(' ')).includes(nRef(w)) && nRef(w).length >= 4);
   const peut = hooks.peutCommander ? hooks.peutCommander() : true;
+  // Mode modification des prix (équipe autorisée, dans l'appli seulement)
+  const edit = !!(S.edit && hooks.sauverPrix);
+  const px = (ref, champ, val, vide, cls) => edit && ref
+    ? `<td class="num"><input class="tf-in${cls ? ' ' + cls : ''}" data-pref="${e_(ref)}" data-champ="${champ}" value="${val == null ? '' : String(val).replace('.', ',')}" inputmode="decimal" title="${champ === 'ht' ? 'Tarif distributeur HT' : 'Prix public TTC'} — Entrée pour enregistrer"></td>`
+    : `<td class="num${cls ? ' ' + cls : ''}">${eur(val, vide)}</td>`;
   const btnEcl = (ref, titre) => { const l = ecl[nRef(ref)]; if (!l || !l.length || !hooks.ouvrirEclate) return '';
     return `<button class="tf-b" data-ecl="${e_(nRef(ref))}" data-tt="${e_(titre)}" title="Voir la pièce sur l’éclaté (${l.length} emplacement${l.length > 1 ? 's' : ''})"><i class="ti ti-schema"></i>Éclaté</button>`; };
   const btnAdd = (ref, des, pu, modele) => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify({ ref, designation: des, pu, modele: modele || '' }))}" title="Ajouter à la demande de devis"><i class="ti ti-file-plus"></i>Devis</button>` : '';
@@ -103,7 +109,7 @@ function render(root, D, hooks){
           ${m.ref ? `<div style="font-size:12.5px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}</div></div>
       <table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
         <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${e_(c.ref)}</td>${lpp ? `<td style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
-          <td class="num px">${eur(c.prix_ht, 'Sur demande')}</td><td class="num">${eur(lpp ? c.plv : c.prix_public)}</td><td class="tf-act">${btnAdd(c.ref, c.designation, c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table>
+          ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation, c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table>
       <div class="tf-det ${ouvert ? 'on' : ''}">
         ${(m.equipements || []).length ? `<h4>Équipements</h4><ul class="tf-desc" style="columns:2;column-gap:20px">${m.equipements.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
         ${(m.caracteristiques || []).length ? `<h4>Caractéristiques</h4><div class="tf-kv">${m.caracteristiques.map(([k, v]) => `<b>${e_(k)}</b><span>${e_(v)}</span>`).join('')}</div>` : ''}
@@ -127,7 +133,7 @@ function render(root, D, hooks){
       <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
     <table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
-        <td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td><td class="num">${eur(v.prix_public)}</td>
+        ${edit ? px(v.ref, 'ht', v.prix_ht, '', 'px') : `<td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td>`}${px(v.ref, 'pub', v.prix_public)}
         <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}</td></tr>`).join('')}</tbody></table></div>`;
   const accA = accs.filter(a => a.groupe !== 'Gamme Ease'), accE = accs.filter(a => a.groupe === 'Gamme Ease');
   const htmlAcc = (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
@@ -138,7 +144,7 @@ function render(root, D, hooks){
   const cats = [...new Set(pcs.map(p => p.categorie))];
   const htmlPieces = cats.length ? `<div class="tf-card"><table class="tf-t"><thead><tr><th>Désignation (l’unité)</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public moyen TTC</th><th></th></tr></thead><tbody>
     ${cats.map(cat => `<tr><td colspan="5" style="background:var(--tf-bg);font-weight:800;color:var(--tf-acc);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em">${e_(cat)}</td></tr>`
-      + pcs.filter(p => p.categorie === cat).map(p => `<tr><td>${e_(p.designation)}</td><td class="tf-ref">${e_(p.ref)}</td><td class="num px">${eur(p.prix_ht)}</td><td class="num">${eur(p.prix_ttc)}</td>
+      + pcs.filter(p => p.categorie === cat).map(p => `<tr><td>${e_(p.designation)}</td><td class="tf-ref">${e_(p.ref)}</td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
         <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}</td></tr>`).join('')).join('')}
     </tbody></table></div>` : '';
 
@@ -157,7 +163,10 @@ function render(root, D, hooks){
     <div class="tf-bar">
       <input id="tf-q" placeholder="Rechercher une référence, une pièce, un accessoire…" value="${e_(S.q)}" autocomplete="off">
       <select id="tf-mod"><option value="">Tous les modèles</option>${CODES.map(c => `<option value="${c}" ${S.modele === c ? 'selected' : ''}>Modèle ${c}</option>`).join('')}</select>
+      ${hooks.sauverPrix ? `<button class="tf-b ${edit ? 'pl' : ''}" id="tf-edit" style="height:36px"><i class="ti ti-pencil"></i>${edit ? 'Terminer les modifications' : 'Modifier les prix'}</button>` : ''}
     </div>
+    ${edit ? `<div class="tf-note" style="margin:-4px 0 12px;background:#fff8e6"><b>Modification des prix</b> : changez un montant puis <b>Entrée</b> (ou cliquez ailleurs) pour l’enregistrer. Le prix est mis à jour partout où la référence figure dans le tarif.
+      <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="tf-rep" ${S.repercuter !== false ? 'checked' : ''}> Répercuter aussi sur l’article du catalogue de l’appli (prix distributeur HT / prix public TTC), donc sur les éclatés et les devis</label></div>` : ''}
     <div class="tf-tabs">${[['fauteuils', 'Fauteuils'], ['accessoires', 'Accessoires'], ['pieces', 'Pièces détachées'], ['conditions', 'Conditions']].map(([k, l]) =>
       `<button data-tab="${k}" class="${S.onglet === k ? 'on' : ''}">${l}${n[k] != null ? `<small>${n[k]}</small>` : ''}</button>`).join('')}</div>
     <div id="tf-corps">${corps}</div>
@@ -180,9 +189,36 @@ function render(root, D, hooks){
   root.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { try { hooks.ajouter(JSON.parse(b.dataset.add)); } catch (_) {} }));
   root.querySelectorAll('[data-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate(ecl[b.dataset.ecl] || [], b.dataset.tt, S.modele)));
   root.querySelectorAll('[data-mod-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate([{ modele_id: +b.dataset.modEcl, modele: b.dataset.tt }], b.dataset.tt, '')));
+  const be = root.querySelector('#tf-edit'); if (be) be.addEventListener('click', () => { S.edit = !S.edit; render(root, D, hooks); });
+  const rep = root.querySelector('#tf-rep'); if (rep) rep.addEventListener('change', () => { S.repercuter = rep.checked; });
+  root.querySelectorAll('.tf-in').forEach(inp => {
+    inp.dataset.init = inp.value;
+    const sauver = async () => {
+      if (inp.value.trim() === inp.dataset.init || inp.dataset.busy) return;
+      const v = inp.value.trim().replace(/\s|€/g, '').replace(',', '.');
+      if (v !== '' && !(+v >= 0)) { inp.style.borderColor = '#b42318'; return; }
+      inp.dataset.busy = '1'; inp.style.borderColor = '#E8792B';
+      try {
+        const r = await hooks.sauverPrix({ ref: inp.dataset.pref, champ: inp.dataset.champ, valeur: v === '' ? null : +v, repercuter: S.repercuter !== false });
+        majLocal(D, inp.dataset.pref, inp.dataset.champ, v === '' ? null : +v);
+        root.querySelectorAll(`.tf-in[data-pref="${CSS.escape(inp.dataset.pref)}"][data-champ="${inp.dataset.champ}"]`).forEach(x => { x.value = inp.value; x.dataset.init = inp.value; x.style.borderColor = '#1d7a3e'; });
+        if (hooks.message) hooks.message(`${inp.dataset.pref} : ${inp.dataset.champ === 'ht' ? 'tarif distributeur HT' : 'prix public TTC'} ${v === '' ? 'vidé' : 'enregistré (' + eur(+v) + ')'} — ${r.tarif} ligne(s) du tarif${S.repercuter !== false ? `, ${r.catalogue} article(s) du catalogue` : ''}`);
+      } catch (e) { inp.style.borderColor = '#b42318'; if (hooks.message) hooks.message('Erreur : ' + e.message, true); }
+      finally { delete inp.dataset.busy; }
+    };
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); sauver(); } if (ev.key === 'Escape') { inp.value = inp.dataset.init; inp.blur(); } });
+    inp.addEventListener('change', sauver);
+  });
   if (hooks.apresRendu) hooks.apresRendu();
 }
 
+// Mise à jour locale d'un prix (même règle que le serveur : toutes les lignes portant la référence)
+function majLocal(D, ref, champ, val){
+  const r = nRef(ref);
+  (D.modeles || []).forEach(m => (m.configs || []).forEach(c => { if (nRef(c.ref) === r) c[champ === 'ht' ? 'prix_ht' : (m.lpp ? 'plv' : 'prix_public')] = val; }));
+  (D.accessoires || []).forEach(a => (a.variantes || []).forEach(v => { if (nRef(v.ref) === r) v[champ === 'ht' ? 'prix_ht' : 'prix_public'] = val; }));
+  (D.pieces || []).forEach(p => { if (nRef(p.ref) === r) p[champ === 'ht' ? 'prix_ht' : 'prix_ttc'] = val; });
+}
 // Choix d'un emplacement quand une pièce figure sur plusieurs éclatés : modèle filtré d'abord
 function emplacementPrefere(locs, code){
   if (!locs || !locs.length) return null;

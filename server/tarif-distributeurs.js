@@ -87,6 +87,43 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // Modification rapide d'un prix depuis la page Tarif : toutes les lignes du tarif qui portent la référence
+  // + (si demandé) l'article du catalogue de même référence (prix distributeur HT ou prix public TTC).
+  // Droit requis : écriture sur les éclatés / le catalogue (contrôlé par le middleware des modules).
+  router.put('/tarif/prix', async (req, res) => {
+    try {
+      await assurer(db);
+      const b = req.body || {};
+      const r = norm(b.ref), champ = b.champ === 'pub' ? 'pub' : 'ht';
+      const val = b.valeur === '' || b.valeur == null ? null : Math.round(parseFloat(String(b.valeur).replace(',', '.')) * 100) / 100;
+      if (!r) return res.status(400).json({ error: 'Référence manquante' });
+      if (val != null && (!isFinite(val) || val < 0)) return res.status(400).json({ error: 'Prix invalide' });
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      let n = 0, avant = null;
+      const maj = (o, k) => { if (avant == null) avant = o[k]; o[k] = val; n++; };
+      (d.modeles || []).forEach(m => (m.configs || []).forEach(c => { if (norm(c.ref) === r) maj(c, champ === 'ht' ? 'prix_ht' : (m.lpp ? 'plv' : 'prix_public')); }));
+      (d.accessoires || []).forEach(a => (a.variantes || []).forEach(v => { if (norm(v.ref) === r) maj(v, champ === 'ht' ? 'prix_ht' : 'prix_public'); }));
+      (d.pieces || []).forEach(p => { if (norm(p.ref) === r) maj(p, champ === 'ht' ? 'prix_ht' : 'prix_ttc'); });
+      const u = res.locals.user || {};
+      if (n) {
+        d.modifications = (d.modifications || []).concat([{ ref: b.ref, champ, avant, apres: val, par: u.nom || u.email || null, le: new Date().toISOString() }]).slice(-500);
+        await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      }
+      let cat = 0;
+      if (b.repercuter !== false) {
+        const col = champ === 'ht' ? 'pxht' : 'prix_public_ttc';
+        if (champ === 'ht' && val == null) { /* pxht obligatoire : on ne vide pas le prix d'un article */ }
+        else {
+          const rows = await db.all(`UPDATE catalogue SET ${col}=$2, updated_at=NOW() WHERE regexp_replace(UPPER(ref),'[^A-Z0-9]','','g')=$1 RETURNING id`, [r, val]);
+          cat = rows.length;
+        }
+      }
+      res.json({ ok: true, tarif: n, catalogue: cat });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // Remplacement du tarif par un nouveau fichier JSON (même structure), réservé à l'administrateur
   router.post('/tarif/importer', adminOnly, async (req, res) => {
     try {

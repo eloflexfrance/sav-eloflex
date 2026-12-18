@@ -33,6 +33,10 @@ async function renderTarif(ttl, c, a){
     peutCommander: () => typeof window.eclPeutCommander === 'function' && window.eclPeutCommander(),
     ajouter: l => { if (typeof window.eclPanierAjouter === 'function') { window.eclPanierAjouter({ ...l, qte: 1, tva: 5.5 }); majBadge(); } },
     ouvrirEclate: (locs, titre, code) => ouvrirEclate(locs, titre, code),
+    // Modification des prix : équipe ayant le droit d'écriture sur le catalogue (jamais l'espace distributeur)
+    sauverPrix: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates'))
+      ? p => API.put('/tarif/prix', p) : null,
+    message: (m, err) => _toast(m, err ? 'ti-alert-circle' : 'ti-check', err ? 'var(--danger)' : undefined),
     apresRendu: () => { TF.etat = zone._tf; },
   });
 }
