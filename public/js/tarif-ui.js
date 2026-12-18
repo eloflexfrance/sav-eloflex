@@ -34,11 +34,9 @@ function css(){
 .tf-mini{display:none}
 }
 
-/* Accessoires : cartes alignées ligne par ligne (même hauteur de bloc photo/description, tableaux alignés) */
-.tf-grid.tf-ga{align-items:stretch;grid-auto-rows:auto}
-.tf-grid.tf-ga>.tf-card{display:grid;grid-row:span 2;grid-template-rows:subgrid;gap:0}
-.tf-grid.tf-ga>.tf-card>.tf-tw{align-self:start}
-@supports not (grid-template-rows:subgrid){.tf-grid.tf-ga>.tf-card{display:flex;grid-row:auto}.tf-grid.tf-ga .tf-top{min-height:150px}}
+/* Accessoires : cartes de même hauteur sur une ligne, bloc photo/description de hauteur fixe → tableaux alignés */
+.tf-grid.tf-ga{align-items:stretch}
+.tf-grid.tf-ga .tf-top{min-height:150px;box-sizing:border-box}
 .tf-top{display:flex;gap:14px;padding:14px}
 .tf-ph{width:150px;height:112px;flex-shrink:0;border-radius:10px;object-fit:contain;background:#fff}
 .tf-acc .tf-ph{width:96px;height:96px;object-fit:contain}
@@ -71,11 +69,29 @@ function css(){
 .tf-cgv ul{margin:0 0 7px;padding-left:18px}.tf-cgv li{margin-bottom:3px}
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
-.tf-phm{background:#fff;height:230px;display:flex;align-items:center;justify-content:center;border-bottom:1px solid var(--tf-bd);padding:10px}
-.tf-phm img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in}
+.tf-hero{display:grid;grid-template-columns:minmax(0,46%) 1fr;gap:16px;padding:14px 16px 12px;align-items:center;border-bottom:1px solid var(--tf-bd);background:linear-gradient(135deg,#ffffff 0%,#ffffff 55%,#eef4fa 100%)}
+.tf-phm{height:220px;display:flex;align-items:center;justify-content:center;background:#fff;border-radius:12px}
+.tf-phm img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;mix-blend-mode:multiply}
+.tf-info{min-width:0;display:flex;flex-direction:column;gap:4px}
+.tf-info .tf-tt{font-size:22px;line-height:1.15}
+.tf-specs{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}
+.tf-specs div{background:#fff;border:1px solid var(--tf-bd);border-radius:9px;padding:5px 8px;min-width:0}
+.tf-specs small{display:block;font-size:10.5px;color:var(--tf-t3);text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tf-specs b{font-size:13px;color:var(--tf-t1,#1d2530)}
+.tf-tailles{margin-top:10px}.tf-tailles small{display:block;font-size:10.5px;color:var(--tf-t3);text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px}
+.tf-tailles div{display:flex;gap:6px;flex-wrap:wrap}
+.tf-tl{border:1.5px solid var(--tf-bd);background:#fff;border-radius:8px;padding:4px 9px;font-size:12.5px;font-weight:700;color:var(--tf-t2);cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.tf-tl input{margin:0;accent-color:#fff;width:14px;height:14px;cursor:pointer}
+.tf-tl:hover{border-color:var(--tf-acc);color:var(--tf-acc)}.tf-tl.on{background:var(--tf-acc);border-color:var(--tf-acc);color:#fff}.tf-tl:not(.on) input{accent-color:var(--tf-acc)}
+.tf-from{margin-top:10px;font-size:13px;color:var(--tf-t2)}.tf-from b{font-size:18px;color:var(--tf-acc)}
 .tf-sref{font-size:10.5px;color:var(--tf-t3);margin-top:3px;white-space:normal;line-height:1.3}
 .tf-rs{font-size:11.5px;line-height:1.35}
-.tf-thumb{width:64px;position:relative}
+.tf-cols{columns:460px 2;column-gap:14px}
+.tf-cols>.tf-card{break-inside:avoid;margin-bottom:14px;display:flex}
+.tf-pch{padding:11px 14px;font-weight:800;color:var(--tf-acc);font-size:13.5px;text-transform:uppercase;letter-spacing:.03em;border-bottom:1px solid var(--tf-bd);display:flex;align-items:baseline;gap:8px}
+.tf-pch small{font-weight:600;color:var(--tf-t3);text-transform:none;letter-spacing:0;font-size:12px}
+.tf-tp td{padding-top:6px;padding-bottom:6px}
+.tf-thumb{width:60px;position:relative}
 .tf-thumb img,.tf-vg{width:52px;height:52px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--tf-bd);display:block;cursor:zoom-in}
 .tf-vg{background:#f3f5f7 linear-gradient(90deg,#f3f5f7,#e8ecef,#f3f5f7);cursor:default}.tf-vg.vide{background:#f6f7f8;border-style:dashed}
 .tf-cam{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:6px;border:1px solid var(--tf-bd);background:#fff;cursor:pointer;font-size:12px;padding:0;display:flex;align-items:center;justify-content:center}
@@ -94,6 +110,7 @@ function css(){
   .tf-b{height:28px;padding:0 7px;font-size:12px}
   .tf-b .ti,.tf-b .tf-lbl{display:none}.tf-b .tf-mini{display:inline}
 }
+@container (max-width:470px){ .tf-hero{grid-template-columns:1fr} .tf-phm{height:200px} }
 @media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:200px}}
 `;
   document.head.appendChild(s);
@@ -129,24 +146,45 @@ function render(root, D, hooks){
   // ── Fauteuils ──
   const mods = (D.modeles || []).filter(m => (!S.modele || m.code === S.modele)
     && match(m.nom, m.ref, m.classe, (m.configs || []).map(c => c.designation + ' ' + c.ref).join(' '), (m.equipements || []).join(' ')));
+  S.tailles = S.tailles || {};
   const carteModele = m => {
     const lpp = m.lpp;
+    const tailles = taillesModele(m);
+    const tSel = S.tailles[m.code] && tailles.includes(S.tailles[m.code]) ? S.tailles[m.code] : (tailles[0] || null);
+    const fdm = (D.fdm || {})[m.code] || {};
+    const op = (S.opts = S.opts || {})[m.code] = S.opts[m.code] || {};
+    const choix = [tSel ? `assise ${tSel} cm` : '', op.pant ? `pantographe ${op.pant}` : '', op.ecl ? 'kit éclairage' : '', op.prot ? 'protège-vêtements' : ''].filter(Boolean).join(', ');
+    const refSuede = c => { if (c.suede_tailles && tSel != null) { const k = Object.keys(c.suede_tailles).map(Number).find(t => t === tSel || ([43, 45].includes(t) && [43, 45].includes(tSel))); if (k != null) return [c.suede_tailles[k], k]; } return c.ref_suede ? [c.ref_suede, c.taille_suede] : [null, null]; };
     const ouvert = !!S.ouverts[m.code];
     return `<div class="tf-card" id="tf-m-${e_(m.code)}">
-      ${m.photo ? `<div class="tf-phm"><img src="${m.photo}" alt="${e_(m.nom)}" loading="lazy" data-zoom="${e_(m.nom)}" title="Agrandir"></div>` : ''}
-      <div class="tf-top">
-        <div style="flex:1;min-width:0"><div class="tf-tt">${e_(m.nom)}</div>
-          <span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? 'FRE — Classe B — LPP' : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}
-          ${m.ref ? `<div style="font-size:12.5px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}</div></div>
+      <div class="tf-hero">
+        ${m.photo ? `<div class="tf-phm"><img src="${m.photo}" alt="${e_(m.nom)}" loading="lazy" data-zoom="${e_(m.nom)}" title="Agrandir"></div>` : ''}
+        <div class="tf-info">
+          <div class="tf-tt">${e_(m.nom)}</div>
+          <div><span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? 'FRE — Classe B — LPP' : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}</div>
+          ${m.ref ? `<div style="font-size:12px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}
+          ${tailles.length ? `<div class="tf-tailles"><small>Largeur d’assise</small><div>${tailles.map(t => `<label class="tf-tl ${t === tSel ? 'on' : ''}" title="Afficher les références Suède pour ${t} cm"><input type="checkbox" data-taille="${t}" data-mod="${e_(m.code)}" ${t === tSel ? 'checked' : ''}> ${t} cm</label>`).join('')}</div></div>` : ''}
+          ${fdm.equip_serie ? `<div class="tf-tailles"><small>Équipements de série (fiche de mesure)</small><div>
+            <label class="tf-tl on" title="De série"><input type="checkbox" checked disabled> Ceinture</label>
+            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Pantographe droit</label>
+            <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Pantographe gauche</label>
+            <label class="tf-tl ${op.ecl ? 'on' : ''}" title="Lumière, feux arrière, clignotants et feux de détresse"><input type="checkbox" data-opt="ecl" data-mod="${e_(m.code)}" ${op.ecl ? 'checked' : ''}> Kit éclairage</label>
+            <label class="tf-tl ${op.prot ? 'on' : ''}"><input type="checkbox" data-opt="prot" data-mod="${e_(m.code)}" ${op.prot ? 'checked' : ''}> Protège-vêtements</label>
+          </div></div>` : ''}
+          ${(() => { const cles = specsCles(m.caracteristiques); return cles.length ? `<div class="tf-specs">${cles.map(([k, v]) => `<div><small>${e_(k)}</small><b>${e_(v)}</b></div>`).join('')}</div>` : ''; })()}
+          ${(() => { const p = (m.configs || []).map(c => +c.prix_ht).filter(x => x > 0); return p.length ? `<div class="tf-from">à partir de <b>${eur(Math.min(...p))}</b> HT</div>` : ''; })()}
+        </div>
+      </div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
-        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${c.ref_suede ? `<span class="tf-rs" title="${e_(c.tailles_suede ? 'Références Suède par taille — ' + c.tailles_suede : 'Références Suède')}">${c.ref_suede.split(' + ').map(e_).join('<br>+ ')}</span><div class="tf-sref">${c.taille_suede ? 'taille ' + c.taille_suede + ' cm<br>' : ''}devis ${e_(c.ref)}</div>` : e_(c.ref)}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
-          ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation, c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table></div>
+        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span><div class="tf-sref">${tt ? 'taille ' + tt + ' cm<br>' : ''}devis ${e_(c.ref)}</div>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
+          ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation + (choix ? ' — ' + choix : ''), c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table></div>
       <div class="tf-det ${ouvert ? 'on' : ''}">
         ${(m.equipements || []).length ? `<h4>Équipements</h4><ul class="tf-desc" style="columns:2;column-gap:20px">${m.equipements.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
         ${(m.caracteristiques || []).length ? `<h4>Caractéristiques</h4><div class="tf-kv">${m.caracteristiques.map(([k, v]) => `<b>${e_(k)}</b><span>${e_(v)}</span>`).join('')}</div>` : ''}
         ${m.lppr_info ? `<div class="tf-note">${e_(m.lppr_info)}${(m.adjonctions || []).length ? '<br><b>Adjonctions :</b> ' + m.adjonctions.map(e_).join(' · ') : ''}</div>` : ''}
       </div>
       <div class="tf-foot">
+        ${fdm.accessoires && fdm.accessoires.length ? `<button class="tf-b" data-acc-mod="${e_(m.code)}" title="Accessoires compatibles d’après la fiche de mesure"><i class="ti ti-puzzle"></i>Accessoires compatibles</button>` : ''}
         <button class="tf-b" data-det="${e_(m.code)}"><i class="ti ti-list-details"></i>${ouvert ? 'Masquer les caractéristiques' : 'Caractéristiques'}</button>
         ${m.lien_web ? `<a class="tf-b" href="${e_(m.lien_web)}" target="_blank" rel="noopener" style="text-decoration:none"><i class="ti ti-world"></i>Voir sur eloflex.fr</a>` : ''}
         ${m.eclate && hooks.ouvrirEclate ? `<button class="tf-b pl" data-mod-ecl="${m.eclate.id}" data-tt="${e_(m.nom)}"><i class="ti ti-schema"></i>Éclaté du ${e_(m.nom.replace('Modèle', 'modèle'))}</button>` : ''}
@@ -159,7 +197,8 @@ function render(root, D, hooks){
     + (!q && !S.modele && (D.essai || []).length ? `<div class="tf-box"><b style="color:var(--tf-acc)">${e_(D.essai_titre || 'Fauteuils Eloflex France — offre d’essai')}</b> <span style="color:var(--tf-t3);font-size:12.5px">${e_(D.essai_note || '(non valable sur les accessoires)')}</span><ul>${D.essai.map(x => `<li>${e_(x)}</li>`).join('')}</ul></div>` : '');
 
   // ── Accessoires ──
-  const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => pourModele(v.modeles, S.modele)) }))
+  const fdmAcc = S.modele && D.fdm && D.fdm[S.modele] && (D.fdm[S.modele].accessoires || []).length ? new Set(D.fdm[S.modele].accessoires.map(nRef)) : null;
+  const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => fdmAcc ? fdmAcc.has(nRef(v.ref)) : pourModele(v.modeles, S.modele)) }))
     .filter(a => a.vs.length && match(a.nom, (a.description || []).join(' '), a.vs.map(v => v.ref + ' ' + v.modeles).join(' ')));
   const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy">` : ''}
       <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
@@ -183,11 +222,13 @@ function render(root, D, hooks){
     if (locs && locs.length && hooks.vignette) return `<td class="tf-thumb"><div class="tf-vg" data-vg="${e_(nRef(p.ref))}"></div>${camera}</td>`;
     return `<td class="tf-thumb"><div class="tf-vg vide"></div>${camera}</td>`;
   };
-  const htmlPieces = cats.length ? `<div class="tf-card"><div class="tf-tw"><table class="tf-t tf-tp"><thead><tr><th style="width:64px"></th><th>Désignation (l’unité)</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public moyen TTC</th><th></th></tr></thead><tbody>
-    ${cats.map(cat => `<tr><td colspan="6" style="background:var(--tf-bg);font-weight:800;color:var(--tf-acc);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em">${e_(cat)}</td></tr>`
-      + pcs.filter(p => p.categorie === cat).map(p => `<tr>${vignette(p)}<td>${e_(p.designation)}</td><td class="tf-ref">${e_(p.ref)}</td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
-        <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}</td></tr>`).join('')).join('')}
-    </tbody></table></div></div>` : '';
+  // Une carte par catégorie, sur 2 colonnes (1 sur écran étroit), empilées sans trou
+  const htmlPieces = cats.length ? `<div class="tf-cols">${cats.map(cat => { const l = pcs.filter(p => p.categorie === cat);
+    return `<div class="tf-card tf-pc"><div class="tf-pch">${e_(cat)}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></div>
+      <div class="tf-tw"><table class="tf-t tf-tp"><thead><tr><th style="width:60px"></th><th>Désignation (l’unité)</th><th class="num">Tarif HT</th><th class="num">Public TTC</th><th></th></tr></thead><tbody>
+      ${l.map(p => `<tr>${vignette(p)}<td><div style="font-weight:600">${e_(p.designation)}</div><div class="tf-ref" style="color:var(--tf-t3);margin-top:2px">${e_(p.ref)}</div></td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
+        <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}</td></tr>`).join('')}
+      </tbody></table></div></div>`; }).join('')}</div>` : '';
 
   // ── Conditions ──
   const htmlCond = `<div class="tf-box"><b style="color:var(--tf-acc)">Informations</b><ul><li>${e_(D.mentions || '')}</li><li>${e_(D.validite || '')}</li></ul></div>
@@ -232,6 +273,10 @@ function render(root, D, hooks){
   root.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { try { hooks.ajouter(JSON.parse(b.dataset.add)); } catch (_) {} }));
   root.querySelectorAll('[data-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate(ecl[b.dataset.ecl] || [], b.dataset.tt, S.modele)));
   root.querySelectorAll('[data-mod-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate([{ modele_id: +b.dataset.modEcl, modele: b.dataset.tt }], b.dataset.tt, '')));
+  root.querySelectorAll('input[data-opt]').forEach(b => b.addEventListener('change', () => { const o = S.opts[b.dataset.mod] = S.opts[b.dataset.mod] || {};
+    if (b.dataset.opt === 'pant') o.pant = b.checked ? b.dataset.val : null; else o[b.dataset.opt] = b.checked; render(root, D, hooks); }));
+  root.querySelectorAll('[data-acc-mod]').forEach(b => b.addEventListener('click', () => { S.modele = b.dataset.accMod; S.onglet = 'accessoires'; render(root, D, hooks); root.scrollIntoView({ block: 'start' }); }));
+  root.querySelectorAll('input[data-taille]').forEach(b => b.addEventListener('change', () => { S.tailles[b.dataset.mod] = +b.dataset.taille; render(root, D, hooks); }));   // une seule taille cochée à la fois
   const be = root.querySelector('#tf-edit'); if (be) be.addEventListener('click', () => { S.edit = !S.edit; render(root, D, hooks); });
   const rep = root.querySelector('#tf-rep'); if (rep) rep.addEventListener('change', () => { S.repercuter = rep.checked; });
   root.querySelectorAll('.tf-in').forEach(inp => {
@@ -274,6 +319,25 @@ function render(root, D, hooks){
   if (hooks.apresRendu) hooks.apresRendu();
 }
 
+// Tailles d'assise proposées : « De série 45 cm — Possibilités 48 - 50 - 55 cm » → [45, 48, 50, 55]
+function taillesModele(m){
+  const L = Array.isArray(m.caracteristiques) ? m.caracteristiques : [];
+  const x = L.find(([k]) => /largeur d.assise/i.test(String(k)));
+  let t = x ? (String(x[1]).match(/\b(3[6-9]|[4-6]\d)\b/g) || []).map(Number) : [];
+  if (/réglable de/i.test(x ? x[1] : '')) t = [];        // assise réglable (K) : pas de tailles
+  const cfg = (m.configs || []).flatMap(c => Object.keys(c.suede_tailles || {}).map(Number));
+  return [...new Set(t.concat(t.length ? [] : cfg))].sort((a, b) => a - b);
+}
+// Caractéristiques mises en avant sur la carte d'un fauteuil (4 à 6 valeurs clés)
+function specsCles(car){
+  const L = Array.isArray(car) ? car : [], out = [];
+  const pick = (re, lib) => { const x = L.find(([k]) => re.test(String(k))); if (x && out.length < 6 && !out.some(o => o[0] === lib)) out.push([lib, String(x[1]).replace(/\s*—\s*Possibilités.*$/, '').replace(/^De série\s*/i, '').replace(/^Max\s*/i, '').replace(/\s*si 3[èe]me batterie( ajoutée)?/i, ' (3e batt.)')]); };
+  pick(/poids avec batter|poids total/i, 'Poids total');
+  pick(/autonomie/i, 'Autonomie');
+  pick(/poids utilisateur|charge max/i, 'Utilisateur max');
+  pick(/^vitesse/i, 'Vitesse');
+  return out;
+}
 function majPhoto(D, ref, src){ const r = nRef(ref); (D.pieces || []).forEach(p => { if (nRef(p.ref) === r) { p.photo = src; delete p.img; } }); }
 // Mise à jour locale d'un prix (même règle que le serveur : toutes les lignes portant la référence)
 function majLocal(D, ref, champ, val){

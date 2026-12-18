@@ -73,6 +73,8 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
       const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
       // CGV mises en forme (sections, paragraphes, listes) : reprises du fichier si le tarif en base est plus ancien
+      // Fiches de mesure (FDM) : accessoires compatibles par modèle, équipements de série à choisir
+      if (!d.fdm) { const f = initial(); if (f && f.fdm) d.fdm = f.fdm; }
       if (!d.cgv_sections) { const f = initial(); if (f && f.cgv_sections) { d.cgv_sections = f.cgv_sections; d.cgv_pied = f.cgv_pied; } }
       d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note;
       // Modèles d'éclatés repris dans le tarif : ceux du tarif (par référence, hors « Pre 2022 ») + modèles complémentaires
@@ -94,6 +96,11 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         const t = l.taille != null ? +l.taille : ((/size (\d{2}) cm/i.exec(l.commentaire || '') || [])[1] || null);
         c.ref_suede = String(l.refs_suede).replace(/\s*\+\s*/g, ' + '); c.taille_suede = t ? +t : null;
         c.tailles_suede = lignes.filter(x => x.taille != null).map(x => `${x.taille} cm : ${x.refs_suede}`).join(' · ') || null;
+        // Références Suède par taille d'assise : lignes « -O / -W / -A » (taille renseignée) ou « -E 48 » (taille dans la réf.)
+        const parTaille = {};
+        lignes.filter(x => x.taille != null).forEach(x => { parTaille[+x.taille] = String(x.refs_suede).replace(/\s*\+\s*/g, ' + '); });
+        corr.forEach(x => { const m2 = /^(.*\S)\s+(\d{2})$/.exec(cle(x.ref_pennylane)); if (m2 && m2[1] === r && x.taille == null) parTaille[+m2[2]] = String(x.refs_suede).replace(/\s*\+\s*/g, ' + '); });
+        if (Object.keys(parTaille).length) c.suede_tailles = parTaille;
       }));
       (d.modeles || []).forEach(m => { if (m.eclate && m.eclate.lien_web) m.lien_web = m.eclate.lien_web; });
       // Modèles hors tarif PDF ajoutés à la demande : H2 et L2 (prix du catalogue de l'appli)
@@ -108,7 +115,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         (d.modeles = d.modeles || []).push({ code, nom: 'Modèle ' + code, lpp: false, hors_tarif: true, classe: 'Hors tarif juillet 2026', ref: m.ref_modele || '',
           photo: `/api/eclates/${m.id}/photo`, atouts: [], equipements: [],
           caracteristiques: (car && Array.isArray(car.specs) ? car.specs : []).filter(x => Array.isArray(x) && x.length >= 2).map(x => [String(x[0]), String(x[1])]),
-          configs: fauteuils.length ? fauteuils.map(c => ({ designation: c.designation, ref: c.ref, lppr: null, prix_ht: c.pxht != null ? +c.pxht : null, prix_public: c.prix_public_ttc != null ? +c.prix_public_ttc : null }))
+          configs: fauteuils.length ? fauteuils.map(c => ({ designation: c.designation, ref: c.ref, lppr: null, prix_ht: c.pxht != null ? +c.pxht : null, prix_public: c.prix_public_ttc != null ? +c.prix_public_ttc : ((d.fdm && d.fdm[code] && d.fdm[code].plv) || null) }))
             : [{ designation: 'Modèle ' + code, ref: m.ref_modele || '', lppr: null, prix_ht: null, prix_public: null }],
           eclate: { id: m.id, nom: m.nom }, lien_web: m.lien_web || null });
       }
