@@ -28,7 +28,8 @@ function css(){
 .tf-tabs small{font-weight:500;color:var(--tf-t3);margin-left:4px}
 .tf-h{font-size:16px;font-weight:700;color:var(--tf-acc);margin:18px 0 10px;display:flex;align-items:center;gap:8px}
 .tf-h span{font-size:12px;font-weight:600;background:#fff4d6;color:#8a5a00;border-radius:20px;padding:2px 9px}
-.tf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px;align-items:start}
+.tf-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:14px;align-items:stretch}
+.tf-card>.tf-foot{margin-top:auto}
 .tf-card{background:var(--tf-card);border:1px solid var(--tf-bd);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;container-type:inline-size}
 .tf-tw{overflow-x:auto;max-width:100%}
 .tf-mini{display:none}
