@@ -29,9 +29,19 @@ const OFFRE_PRET = {
   "Rachat possible à tout moment sur proposition du distributeur : prix fixé au jour de la vente, bon de commande et facture distincts."
  ]
 };
+// Largeurs d'assise proposées (cases à cocher) quand la fiche ne donne qu'une plage
+const TAILLES_MODELE = { H2: [48, 52, 55, 60] };
 const MODELES_EN_PLUS = ['H2', 'L2'];   // modèles absents du PDF mais repris dans le tarif interactif (avec leur éclaté)
 const refBase = r => String(r || '').toUpperCase().replace(/-[A-Z0-9]+$/, '').replace(/[^0-9]/g, '');
 
+// Photos HD des accessoires (site eloflex.fr), par nom d'accessoire ; prioritaires sur les vignettes du PDF
+const FICHIER_PHOTOS_ACC = path.join(__dirname, 'data', 'tarif-photos-accessoires.json');
+let _photosAcc;
+const photosAcc = () => { if (_photosAcc === undefined) { try { _photosAcc = JSON.parse(fs.readFileSync(FICHIER_PHOTOS_ACC, 'utf8')); } catch (_) { _photosAcc = {}; } } return _photosAcc; };
+// Modèle H : retiré du tarif PDF de septembre 2026 mais conservé dans les modèles hors LPP (données et prix de juillet 2026)
+const FICHIER_MODELE_H = path.join(__dirname, 'data', 'tarif-modele-H.json');
+let _modeleH;
+const modeleH = () => { if (_modeleH === undefined) { try { _modeleH = JSON.parse(fs.readFileSync(FICHIER_MODELE_H, 'utf8')); } catch (_) { _modeleH = null; } } return _modeleH; };
 let _initial;
 const initial = () => { if (_initial === undefined) { try { _initial = JSON.parse(fs.readFileSync(FICHIER_INITIAL, 'utf8')); } catch (_) { _initial = null; } } return _initial; };
 let _ok = false;
@@ -88,7 +98,13 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       // Fiches de mesure (FDM) : accessoires compatibles par modèle, équipements de série à choisir
       if (!d.fdm) { const f = initial(); if (f && f.fdm) d.fdm = f.fdm; }
       if (!d.cgv_sections) { const f = initial(); if (f && f.cgv_sections) { d.cgv_sections = f.cgv_sections; d.cgv_pied = f.cgv_pied; } }
+      { const ph = photosAcc(); (d.accessoires || []).forEach(x => { const k = ph[x.nom] ? x.nom : Object.keys(ph).find(n => String(x.nom || '').startsWith(n)); if (k) x.photo = ph[k]; }); }
       d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note;
+      if (modeleH() && !(d.modeles || []).some(m => m.code === 'H')) {
+        const i = (d.modeles || []).findIndex(m => m.code === 'X');
+        d.modeles.splice(i >= 0 ? i + 1 : d.modeles.length, 0, JSON.parse(JSON.stringify(modeleH())));
+      }
+      (d.modeles || []).forEach(m => { if (TAILLES_MODELE[m.code] && !m.tailles) m.tailles = TAILLES_MODELE[m.code]; });
       // Modèles d'éclatés repris dans le tarif : ceux du tarif (par référence, hors « Pre 2022 ») + modèles complémentaires
       const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques, lien_web FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
       const parRef = {};

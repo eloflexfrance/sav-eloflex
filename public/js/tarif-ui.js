@@ -37,10 +37,10 @@ function css(){
 
 /* Accessoires : cartes de même hauteur sur une ligne, bloc photo/description de hauteur fixe → tableaux alignés */
 .tf-grid.tf-ga{align-items:stretch}
-.tf-grid.tf-ga .tf-top{min-height:150px;box-sizing:border-box}
+.tf-grid.tf-ga .tf-top{min-height:170px;box-sizing:border-box}
 .tf-top{display:flex;gap:14px;padding:14px}
 .tf-ph{width:150px;height:112px;flex-shrink:0;border-radius:10px;object-fit:contain;background:#fff}
-.tf-acc .tf-ph{width:96px;height:96px;object-fit:contain}
+.tf-acc .tf-ph{width:140px;height:140px;object-fit:contain;cursor:zoom-in}
 .tf-tt{font-size:18px;font-weight:800}
 .tf-cl{display:inline-block;font-size:11.5px;font-weight:700;border-radius:20px;padding:2px 9px;margin:4px 6px 0 0;background:#e6f0fb;color:var(--tf-acc)}
 .tf-cl.hl{background:#f2f2f2;color:#555}.tf-cl.at{background:#fff0e6;color:#b4541a}
@@ -206,7 +206,7 @@ function render(root, D, hooks){
           ${op.kita && vKitA ? `<div class="tf-optn">Kit A : inclus dans la configuration « + kit A » ; ajouté comme accessoire payant (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes.</div>` : ''}</div>` : ''}
       </div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
-        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span><div class="tf-sref">${tt ? 'taille ' + tt + ' cm<br>' : ''}devis ${e_(c.ref)}</div>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
+        <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
           ${(() => { const sp = supplements(c); const cell = px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px'); return sp.length && !edit ? cell.replace(/<\/td>$/, `<div class="tf-sup" title="${e_(sp.map(l => l.designation + ' : ' + eur(l.pu, 'sur demande')).join('\n'))}">+ ${sp.length} accessoire${sp.length > 1 ? 's' : ''}${suppHt(c) ? ' : ' + eur(suppHt(c)) : ''}</div></td>`) : cell; })()}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAddN(lignesDevis(c))}</td></tr>`).join('')}</tbody></table></div>
       <div class="tf-det ${ouvert ? 'on' : ''}">
         ${(m.equipements || []).length ? `<h4>Équipements</h4><ul class="tf-desc" style="columns:2;column-gap:20px">${m.equipements.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
@@ -230,7 +230,7 @@ function render(root, D, hooks){
   const fdmAcc = S.modele && D.fdm && D.fdm[S.modele] && (D.fdm[S.modele].accessoires || []).length ? new Set(D.fdm[S.modele].accessoires.map(nRef)) : null;
   const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => fdmAcc ? fdmAcc.has(nRef(v.ref)) : pourModele(v.modeles, S.modele)) }))
     .filter(a => a.vs.length && match(a.nom, (a.description || []).join(' '), a.vs.map(v => v.ref + ' ' + v.modeles).join(' ')));
-  const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy">` : ''}
+  const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy" data-zoom="${e_(a.nom)}" title="Agrandir">` : ''}
       <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
     <div class="tf-tw"><table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
@@ -351,6 +351,7 @@ function render(root, D, hooks){
 
 // Tailles d'assise proposées : « De série 45 cm — Possibilités 48 - 50 - 55 cm » → [45, 48, 50, 55]
 function taillesModele(m){
+  if (Array.isArray(m.tailles) && m.tailles.length) return [...m.tailles].map(Number).sort((a, b) => a - b);
   const L = Array.isArray(m.caracteristiques) ? m.caracteristiques : [];
   const x = L.find(([k]) => /largeur d.assise/i.test(String(k)));
   let t = x ? (String(x[1]).match(/\b(3[6-9]|[4-6]\d)\b/g) || []).map(Number) : [];
