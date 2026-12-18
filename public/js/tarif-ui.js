@@ -12,7 +12,7 @@ const e_ = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&am
 const nRef = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const eur = (v, vide) => { if (v == null || v === '') return vide || '—'; const n = +v; return (Number.isInteger(n) ? n.toLocaleString('fr-FR') : n.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })) + ' €'; };
 const sansAccent = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-const CODES = ['L', 'F', 'D2', 'P', 'R', 'X', 'H', 'C3', 'K', 'H2', 'L2'];
+const CODES = ['L', 'F', 'D2', 'P', 'R', 'H2', 'X', 'C3', 'K', 'L2', 'H'];
 
 function css(){
   if (document.getElementById('tf-css')) return;
@@ -80,6 +80,8 @@ function css(){
 .tf-specs b{font-size:13px;color:var(--tf-t1,#1d2530)}
 .tf-tailles{margin-top:10px}.tf-tailles small{display:block;font-size:10.5px;color:var(--tf-t3);text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px}
 .tf-tailles div{display:flex;gap:6px;flex-wrap:wrap}
+.tf-tailles .tf-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.tf-opts .tf-tl{width:100%;box-sizing:border-box;justify-content:flex-start;line-height:1.25}
+.tf-tailles .tf-optn{display:block;font-size:11.5px;color:var(--tf-t3);margin-top:6px;line-height:1.4}.tf-sup{font-size:11px;font-weight:600;color:var(--tf-t3);white-space:nowrap;cursor:help}
 .tf-tl{border:1.5px solid var(--tf-bd);background:#fff;border-radius:8px;padding:4px 9px;font-size:12.5px;font-weight:700;color:var(--tf-t2);cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .tf-tl input{margin:0;accent-color:#fff;width:14px;height:14px;cursor:pointer}
 .tf-tl:hover{border-color:var(--tf-acc);color:var(--tf-acc)}.tf-tl.on{background:var(--tf-acc);border-color:var(--tf-acc);color:#fff}.tf-tl:not(.on) input{accent-color:var(--tf-acc)}
@@ -110,7 +112,7 @@ function css(){
   .tf-b{height:28px;padding:0 7px;font-size:12px}
   .tf-b .ti,.tf-b .tf-lbl{display:none}.tf-b .tf-mini{display:inline}
 }
-@container (max-width:470px){ .tf-hero{grid-template-columns:1fr} .tf-phm{height:200px} }
+@container (max-width:470px){ .tf-hero{grid-template-columns:1fr} .tf-phm{height:200px} .tf-tailles .tf-opts{grid-template-columns:1fr} }
 @media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:200px}}
 `;
   document.head.appendChild(s);
@@ -124,7 +126,7 @@ function pourModele(txt, code){
   const toks = t.replace(/MOD[ÈE]LES?/g, ' ').split(/[\s\/,()+—–-]+/).filter(Boolean);
   return toks.includes(code);
 }
-const mentionneModele = d => /mod[èe]les?\s/i.test(d) || /\b(L|F|D2|P|R|X|H|C3|K)\/(L|F|D2|P|R|X|H|C3|K)\b/.test(d);
+const mentionneModele = d => /mod[èe]les?\s/i.test(d) || /\b(L|F|D2|P|R|X|H|H2|L2|C3|K)\/(L|F|D2|P|R|X|H|H2|L2|C3|K)\b/.test(d);
 
 function render(root, D, hooks){
   css();
@@ -141,6 +143,8 @@ function render(root, D, hooks){
     : `<td class="num${cls ? ' ' + cls : ''}">${eur(val, vide)}</td>`;
   const btnEcl = (ref, titre) => { const l = ecl[nRef(ref)]; if (!l || !l.length || !hooks.ouvrirEclate) return '';
     return `<button class="tf-b" data-ecl="${e_(nRef(ref))}" data-tt="${e_(titre)}" title="Voir la pièce sur l’éclaté (${l.length} emplacement${l.length > 1 ? 's' : ''})"><i class="ti ti-schema"></i><span class="tf-lbl">Éclaté</span><span class="tf-mini">Éclaté</span></button>`; };
+  const btnAddN = lignes => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify(lignes))}" title="Ajouter à la demande de devis${lignes.length > 1 ? ' (avec ' + (lignes.length - 1) + ' accessoire' + (lignes.length > 2 ? 's' : '') + ')' : ''}"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
+  const varPour = (re, code) => { for (const a of (D.accessoires || [])) { if (!re.test(a.nom)) continue; const v = (a.variantes || []).find(x => pourModele(x.modeles, code)); if (v) return { a, v }; } return null; };
   const btnAdd = (ref, des, pu, modele) => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify({ ref, designation: des, pu, modele: modele || '' }))}" title="Ajouter à la demande de devis"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
 
   // ── Fauteuils ──
@@ -153,7 +157,24 @@ function render(root, D, hooks){
     const tSel = S.tailles[m.code] && tailles.includes(S.tailles[m.code]) ? S.tailles[m.code] : (tailles[0] || null);
     const fdm = (D.fdm || {})[m.code] || {};
     const op = (S.opts = S.opts || {})[m.code] = S.opts[m.code] || {};
-    const choix = [tSel ? `assise ${tSel} cm` : '', op.pant ? `pantographe ${op.pant}` : '', op.ecl ? 'kit éclairage' : '', op.prot ? 'protège-vêtements' : ''].filter(Boolean).join(', ');
+    if (op.ceint === undefined) op.ceint = true;          // ceinture : de série, cochée par défaut
+    if (op.pant === undefined) op.pant = 'droit';         // support manette ou pantographe : droit par défaut
+    const serie = !!fdm.equip_serie;
+    const vKitA = varPour(/^kit a\b/i, m.code), vEcl = varPour(/direction et feux/i, m.code);
+    const choixSerie = serie ? [op.ceint ? 'ceinture' : '', op.pant ? `support manette ou pantographe ${op.pant}` : '', op.ecl ? 'kit éclairage' : '', op.prot ? 'protège-vêtements' : ''] : [];
+    const choix = [tSel ? `assise ${tSel} cm` : ''].concat(choixSerie).filter(Boolean).join(', ');
+    // Lignes de devis : fauteuil + accessoires payants. Sur le modèle de base (sans LPPR), le kit éclairage et le
+    // protège-vêtements sont facturés comme accessoires ; ils sont inclus dans la Nouvelle nomenclature CPAM (-E/-O/-W/-A).
+    // Le kit A est inclus dans la configuration « + kit A », ajouté comme accessoire payant sinon.
+    const supplements = c => {
+      const out = [], base = !c.lppr, avecA = /-A$/i.test(String(c.ref || ''));
+      if (serie && base && op.ecl) out.push(vEcl ? { ref: vEcl.v.ref, designation: `Kit éclairage (${vEcl.a.nom}) — ${m.nom}`, pu: vEcl.v.prix_ht, modele: m.nom } : { ref: '', designation: `Kit éclairage — ${m.nom}`, pu: null, modele: m.nom });
+      if (serie && base && op.prot) out.push({ ref: '', designation: `Protège-vêtements — ${m.nom}`, pu: null, modele: m.nom });
+      if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `${vKitA.a.nom} — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
+      return out;
+    };
+    const lignesDevis = c => [{ ref: c.ref, designation: c.designation + (choix ? ' — ' + choix : ''), pu: c.prix_ht, modele: m.nom }].concat(supplements(c));
+    const suppHt = c => supplements(c).reduce((t, l) => t + (+l.pu || 0), 0);
     const refSuede = c => { if (c.suede_tailles && tSel != null) { const k = Object.keys(c.suede_tailles).map(Number).find(t => t === tSel || ([43, 45].includes(t) && [43, 45].includes(tSel))); if (k != null) return [c.suede_tailles[k], k]; } return c.ref_suede ? [c.ref_suede, c.taille_suede] : [null, null]; };
     const ouvert = !!S.ouverts[m.code];
     return `<div class="tf-card" id="tf-m-${e_(m.code)}">
@@ -161,23 +182,26 @@ function render(root, D, hooks){
         ${m.photo ? `<div class="tf-phm"><img src="${m.photo}" alt="${e_(m.nom)}" loading="lazy" data-zoom="${e_(m.nom)}" title="Agrandir"></div>` : ''}
         <div class="tf-info">
           <div class="tf-tt">${e_(m.nom)}</div>
-          <div><span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? 'FRE — Classe B — LPP' : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}</div>
+          <div><span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? (m.lpp_en_cours ? 'FRE — Classe B — LPP en cours' : 'FRE — Classe B — LPP') : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}</div>
           ${m.ref ? `<div style="font-size:12px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}
           ${tailles.length ? `<div class="tf-tailles"><small>Largeur d’assise</small><div>${tailles.map(t => `<label class="tf-tl ${t === tSel ? 'on' : ''}" title="Afficher les références Suède pour ${t} cm"><input type="checkbox" data-taille="${t}" data-mod="${e_(m.code)}" ${t === tSel ? 'checked' : ''}> ${t} cm</label>`).join('')}</div></div>` : ''}
-          ${fdm.equip_serie ? `<div class="tf-tailles"><small>Équipements de série (fiche de mesure)</small><div>
-            <label class="tf-tl on" title="De série"><input type="checkbox" checked disabled> Ceinture</label>
-            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Pantographe droit</label>
-            <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Pantographe gauche</label>
+          ${serie || vKitA ? `<div class="tf-tailles"><small>${serie ? 'Équipements de série (fiche de mesure)' : 'Options (fiche de mesure)'}</small><div class="tf-opts">
+            ${serie ? `<label class="tf-tl ${op.ceint ? 'on' : ''}" title="De série"><input type="checkbox" data-opt="ceint" data-mod="${e_(m.code)}" ${op.ceint ? 'checked' : ''}> Ceinture</label>
             <label class="tf-tl ${op.ecl ? 'on' : ''}" title="Lumière, feux arrière, clignotants et feux de détresse"><input type="checkbox" data-opt="ecl" data-mod="${e_(m.code)}" ${op.ecl ? 'checked' : ''}> Kit éclairage</label>
+            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Support manette ou pantographe droit</label>
             <label class="tf-tl ${op.prot ? 'on' : ''}"><input type="checkbox" data-opt="prot" data-mod="${e_(m.code)}" ${op.prot ? 'checked' : ''}> Protège-vêtements</label>
-          </div></div>` : ''}
+            <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Support manette ou pantographe gauche</label>` : ''}
+            ${vKitA ? `<label class="tf-tl ${op.kita ? 'on' : ''}" title="Commande tierce personne"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Kit A (tierce personne)</label>` : ''}
+          </div>
+          ${serie && (op.ecl || op.prot) ? `<div class="tf-optn">Kit éclairage / protège-vêtements : inclus dans la Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants${vEcl && op.ecl ? ` (kit éclairage ${eur(vEcl.v.prix_ht)} HT)` : ''}${op.prot ? ', protège-vêtements sur demande' : ''}.</div>` : ''}
+          ${op.kita && vKitA ? `<div class="tf-optn">Kit A : inclus dans la configuration « + kit A » ; ajouté comme accessoire payant (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes.</div>` : ''}</div>` : ''}
           ${(() => { const cles = specsCles(m.caracteristiques); return cles.length ? `<div class="tf-specs">${cles.map(([k, v]) => `<div><small>${e_(k)}</small><b>${e_(v)}</b></div>`).join('')}</div>` : ''; })()}
           ${(() => { const p = (m.configs || []).map(c => +c.prix_ht).filter(x => x > 0); return p.length ? `<div class="tf-from">à partir de <b>${eur(Math.min(...p))}</b> HT</div>` : ''; })()}
         </div>
       </div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
         <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span><div class="tf-sref">${tt ? 'taille ' + tt + ' cm<br>' : ''}devis ${e_(c.ref)}</div>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
-          ${px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px')}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAdd(c.ref, c.designation + (choix ? ' — ' + choix : ''), c.prix_ht, m.nom)}</td></tr>`).join('')}</tbody></table></div>
+          ${(() => { const sp = supplements(c); const cell = px(c.ref, 'ht', c.prix_ht, 'Sur demande', 'px'); return sp.length && !edit ? cell.replace(/<\/td>$/, `<div class="tf-sup" title="${e_(sp.map(l => l.designation + ' : ' + eur(l.pu, 'sur demande')).join('\n'))}">+ ${sp.length} accessoire${sp.length > 1 ? 's' : ''}${suppHt(c) ? ' : ' + eur(suppHt(c)) : ''}</div></td>`) : cell; })()}${px(c.ref, 'pub', lpp ? c.plv : c.prix_public)}<td class="tf-act">${btnAddN(lignesDevis(c))}</td></tr>`).join('')}</tbody></table></div>
       <div class="tf-det ${ouvert ? 'on' : ''}">
         ${(m.equipements || []).length ? `<h4>Équipements</h4><ul class="tf-desc" style="columns:2;column-gap:20px">${m.equipements.map(x => `<li>${e_(x)}</li>`).join('')}</ul>` : ''}
         ${(m.caracteristiques || []).length ? `<h4>Caractéristiques</h4><div class="tf-kv">${m.caracteristiques.map(([k, v]) => `<b>${e_(k)}</b><span>${e_(v)}</span>`).join('')}</div>` : ''}
@@ -270,7 +294,7 @@ function render(root, D, hooks){
   root.querySelector('#tf-mod').addEventListener('change', ev => { S.modele = ev.target.value; render(root, D, hooks); });
   root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { S.onglet = b.dataset.tab; render(root, D, hooks); }));
   root.querySelectorAll('[data-det]').forEach(b => b.addEventListener('click', () => { S.ouverts[b.dataset.det] = !S.ouverts[b.dataset.det]; render(root, D, hooks); }));
-  root.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { try { hooks.ajouter(JSON.parse(b.dataset.add)); } catch (_) {} }));
+  root.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => { try { const v = JSON.parse(b.dataset.add); (Array.isArray(v) ? v : [v]).forEach(l => hooks.ajouter(l)); } catch (_) {} }));
   root.querySelectorAll('[data-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate(ecl[b.dataset.ecl] || [], b.dataset.tt, S.modele)));
   root.querySelectorAll('[data-mod-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate([{ modele_id: +b.dataset.modEcl, modele: b.dataset.tt }], b.dataset.tt, '')));
   root.querySelectorAll('input[data-opt]').forEach(b => b.addEventListener('change', () => { const o = S.opts[b.dataset.mod] = S.opts[b.dataset.mod] || {};

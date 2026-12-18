@@ -1,22 +1,22 @@
 // server/tarif-distributeurs.js
 // ─────────────────────────────────────────────────────────────────────────────
-// Tarif distributeurs interactif (repris du PDF « Tarifs distributeurs France — Juillet 2026 »).
+// Tarif distributeurs interactif (repris du PDF « Tarifs distributeurs France » — édition septembre 2026).
 // Les données du tarif (fauteuils, configurations, accessoires, pièces, conditions, photos) sont
 // stockées en base (table tarifs, JSONB) ; la 1re fois, elles sont chargées depuis
-// server/data/tarif-juillet-2026.json. Chaque référence est reliée aux éclatés de l'appli
+// server/data/tarif-septembre-2026.json ; une nouvelle édition du fichier remplace automatiquement l'édition active. Chaque référence est reliée aux éclatés de l'appli
 // (modèle / vue / repère) pour ouvrir directement la pièce sur le schéma.
 // Accès : comptes ayant le module Éclatés (dont l'espace distributeur, en lecture).
 // ─────────────────────────────────────────────────────────────────────────────
 const fs = require('fs');
 const path = require('path');
 
-const FICHIER_INITIAL = path.join(__dirname, 'data', 'tarif-juillet-2026.json');
+const FICHIER_INITIAL = path.join(__dirname, 'data', 'tarif-septembre-2026.json');
 const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // Fauteuil : on relie la référence de base (sans -E / -O / -W / -A) au modèle d'éclaté actuel (hors « Pre 2022 »)
 // Offre de prêt (contrat-cadre de prêt) : prioritaire sur l'« offre d'essai » imprimée dans le tarif PDF
 const OFFRE_PRET = {
  "titre": "Fauteuils Eloflex France — offre de prêt (essai)",
- "note": "Conditions de l’offre de prêt en vigueur : elles remplacent l’« offre d’essai » du tarif PDF de juillet 2026. Non valable sur les accessoires.",
+ "note": "Conditions de l’offre de prêt en vigueur : elles remplacent l’« offre d’essai » imprimée dans le tarif PDF. Non valable sur les accessoires.",
  "lignes": [
   "Prêt à usage gratuit (commodat, articles 1875 à 1891 du Code civil) : Eloflex reste propriétaire du fauteuil. Réservé aux essais patients supervisés par un ergothérapeute.",
   "Formalités : contrat-cadre de prêt signé une fois, puis un bon de prêt signé pour chaque fauteuil (il vaut état des lieux à la livraison).",
@@ -40,11 +40,23 @@ async function assurer(db) {
   await db.run(`CREATE TABLE IF NOT EXISTS tarifs (
     id SERIAL PRIMARY KEY, nom TEXT, edition TEXT, data JSONB NOT NULL, actif BOOLEAN DEFAULT TRUE,
     importe_par TEXT, created_at TIMESTAMPTZ DEFAULT NOW())`);
-  const n = await db.get('SELECT COUNT(*)::int AS n FROM tarifs');
-  if (n && n.n === 0 && fs.existsSync(FICHIER_INITIAL)) {
-    const d = JSON.parse(fs.readFileSync(FICHIER_INITIAL, 'utf8'));
-    await db.run(`INSERT INTO tarifs (nom, edition, data, actif, importe_par) VALUES ($1,$2,$3,TRUE,'PDF Eloflex_Distributeurs_juillet2026')`,
-      [d.titre || 'Tarifs distributeurs France', d.edition || '', JSON.stringify(d)]);
+  // Nouvelle édition livrée avec l'appli (fichier JSON) : chargée une seule fois, elle devient le tarif actif.
+  // Les photos de pièces ajoutées depuis la page Tarif (références absentes du catalogue) sont reprises par référence.
+  const f = initial();
+  if (f && f.edition) {
+    const deja = await db.get('SELECT id FROM tarifs WHERE edition = $1 LIMIT 1', [f.edition]);
+    if (!deja) {
+      const d = JSON.parse(JSON.stringify(f));
+      const prec = await db.get('SELECT data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (prec) {
+        const pd = typeof prec.data === 'string' ? JSON.parse(prec.data) : prec.data;
+        const photos = {}; (pd.pieces || []).forEach(p => { if (p.photo) photos[norm(p.ref)] = p.photo; });
+        (d.pieces || []).forEach(p => { if (!p.photo && photos[norm(p.ref)]) p.photo = photos[norm(p.ref)]; });
+      }
+      await db.run('UPDATE tarifs SET actif=FALSE WHERE actif');
+      await db.run(`INSERT INTO tarifs (nom, edition, data, actif, importe_par) VALUES ($1,$2,$3,TRUE,$4)`,
+        [d.titre || 'Tarifs distributeurs France', f.edition, JSON.stringify(d), 'PDF Tarifs_Distributeurs_Eloflex ' + f.edition]);
+    }
   }
   _ok = true;
 }
@@ -81,7 +93,8 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques, lien_web FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
       const parRef = {};
       mods.forEach(m => { const k = refBase(m.ref_modele); if (k && !parRef[k]) parRef[k] = { id: m.id, nom: m.nom, lien_web: m.lien_web || null }; });
-      (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || null; if (m.eclate) m.photo = `/api/eclates/${m.eclate.id}/photo`; });   // photo fond blanc des éclatés
+      const parNom = code => { const x = mods.find(y => new RegExp('\\b' + code + '$', 'i').test(String(y.nom).trim())); return x ? { id: x.id, nom: x.nom, lien_web: x.lien_web || null } : null; };
+      (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || parRef[refBase(String(m.ref || '').replace(/-\d+$/, ''))] || parNom(m.code) || null; if (m.eclate) m.photo = `/api/eclates/${m.eclate.id}/photo`; });   // photo fond blanc des éclatés
       // Libellé : « équipements de série » → « Nouvelle nomenclature CPAM » (aussi pour un tarif déjà en base)
       (d.modeles || []).forEach(m => (m.configs || []).forEach(c => { c.designation = String(c.designation || '').replace(/[ée]quipements de s[ée]rie/i, 'Nouvelle nomenclature CPAM'); }));
       // Références Suède (tableau « Correspondances réf. » de Commande Suède) : taille de série (45 cm, 43 cm pour le R)
@@ -112,7 +125,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         const base = refBase(m.ref_modele);
         const fauteuils = cat.filter(c => (base && refBase(c.ref) === base) || new RegExp('mod[eè]le\\s+' + code + '\\b', 'i').test(c.designation || ''));
         let car = m.caracteristiques; try { if (typeof car === 'string') car = JSON.parse(car); } catch (_) { car = null; }
-        (d.modeles = d.modeles || []).push({ code, nom: 'Modèle ' + code, lpp: false, hors_tarif: true, classe: 'Hors tarif juillet 2026', ref: m.ref_modele || '',
+        (d.modeles = d.modeles || []).push({ code, nom: 'Modèle ' + code, lpp: false, hors_tarif: true, classe: 'Hors tarif ' + String(t.edition || '').toLowerCase(), ref: m.ref_modele || '',
           photo: `/api/eclates/${m.id}/photo`, atouts: [], equipements: [],
           caracteristiques: (car && Array.isArray(car.specs) ? car.specs : []).filter(x => Array.isArray(x) && x.length >= 2).map(x => [String(x[0]), String(x[1])]),
           configs: fauteuils.length ? fauteuils.map(c => ({ designation: c.designation, ref: c.ref, lppr: null, prix_ht: c.pxht != null ? +c.pxht : null, prix_public: c.prix_public_ttc != null ? +c.prix_public_ttc : ((d.fdm && d.fdm[code] && d.fdm[code].plv) || null) }))
@@ -169,6 +182,66 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       }
       res.json({ ok: true, tarif: n, catalogue: cat });
     } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // Comparaison des prix du tarif actif avec les articles du catalogue (même référence)
+  const prixTarif = d => {
+    const out = new Map();
+    const add = (ref, des, ht, ttc) => { const r = norm(ref); if (!r || out.has(r)) return; out.set(r, { ref, designation: des, ht: ht == null ? null : +ht, ttc: ttc == null ? null : +ttc }); };
+    (d.modeles || []).forEach(m => (m.configs || []).forEach(c => add(c.ref, c.designation, c.prix_ht, m.lpp ? c.plv : c.prix_public)));
+    (d.accessoires || []).forEach(a => (a.variantes || []).forEach(v => add(v.ref, a.nom + (v.modeles ? ' — ' + v.modeles : ''), v.prix_ht, v.prix_public)));
+    (d.pieces || []).forEach(p => add(p.ref, p.designation, p.prix_ht, p.prix_ttc));
+    return out;
+  };
+  const differe = (a, b) => a != null && (b == null || Math.abs(+a - +b) > 0.005);
+  async function ecartsCatalogue() {
+    const t = await db.get('SELECT data, edition FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+    if (!t) return null;
+    const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+    const tp = prixTarif(d);
+    const cat = await db.all(`SELECT id, ref, designation, pxht, prix_public_ttc, regexp_replace(UPPER(ref),'[^A-Z0-9]','','g') AS r FROM catalogue`);
+    const parRef = {}; cat.forEach(c => { (parRef[c.r] = parRef[c.r] || []).push(c); });
+    const ecarts = [], absents = [];
+    tp.forEach((x, r) => {
+      const cs = parRef[r];
+      if (!cs) { absents.push(x); return; }
+      const c = cs[0];
+      const dHt = differe(x.ht, c.pxht), dTtc = differe(x.ttc, c.prix_public_ttc);
+      if (dHt || dTtc) ecarts.push({ ...x, cat_designation: c.designation, cat_ht: c.pxht == null ? null : +c.pxht, cat_ttc: c.prix_public_ttc == null ? null : +c.prix_public_ttc, d_ht: dHt, d_ttc: dTtc, articles: cs.length });
+    });
+    return { edition: t.edition, tp, ecarts, absents };
+  }
+  router.get('/tarif/ecarts-catalogue', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const e = await ecartsCatalogue();
+      if (!e) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      res.json({ edition: e.edition, ecarts: e.ecarts, absents: e.absents });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+  });
+  // Application au catalogue des prix du tarif pour les références choisies (administrateur) :
+  // les valeurs sont relues dans le tarif actif, jamais prises dans la requête.
+  router.post('/tarif/appliquer-catalogue', adminOnly, async (req, res) => {
+    try {
+      await assurer(db);
+      const refs = new Set((Array.isArray((req.body || {}).refs) ? req.body.refs : []).map(norm).filter(Boolean));
+      if (!refs.size) return res.status(400).json({ error: 'Aucune référence choisie' });
+      const e = await ecartsCatalogue();
+      if (!e) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      let articles = 0, refsMaj = 0;
+      for (const x of e.ecarts) {
+        const r = norm(x.ref); if (!refs.has(r)) continue;
+        const sets = [], vals = [r];
+        if (x.d_ht && x.ht != null) { vals.push(x.ht); sets.push(`pxht=$${vals.length}`); }
+        if (x.d_ttc && x.ttc != null) { vals.push(x.ttc); sets.push(`prix_public_ttc=$${vals.length}`); }
+        if (!sets.length) continue;
+        const rows = await db.all(`UPDATE catalogue SET ${sets.join(', ')}, updated_at=NOW() WHERE regexp_replace(UPPER(ref),'[^A-Z0-9]','','g')=$1 RETURNING id`, vals);
+        articles += rows.length; if (rows.length) refsMaj++;
+      }
+      res.json({ ok: true, references: refsMaj, articles });
+    } catch (err) { res.status(500).json({ error: err.message }); }
   });
 
   // Photo d'une pièce (article du catalogue), accessible aussi depuis l'espace distributeur

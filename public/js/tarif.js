@@ -21,7 +21,8 @@ function majBadge(){ const b = $('tf-pan-n'); if (!b || typeof window.eclPanierN
 async function renderTarif(ttl, c, a){
   ttl.textContent = 'Tarif distributeurs';
   a.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${boutonDevis()}
-    ${estDistrib() ? '' : `<button class="btn" onclick="tarifVerifier()" title="Contrôler qu’un fichier HTML reçu n’a pas été modifié"><i class="ti ti-fingerprint"></i> Vérifier un fichier</button><button class="btn" onclick="tarifExporter()" title="Fichier HTML autonome à envoyer ou à mettre en ligne"><i class="ti ti-file-export"></i> Exporter en HTML</button>`}</div>`;
+    ${estDistrib() ? '' : `<button class="btn" onclick="tarifVerifier()" title="Contrôler qu’un fichier HTML reçu n’a pas été modifié"><i class="ti ti-fingerprint"></i> Vérifier un fichier</button><button class="btn" onclick="tarifExporter()" title="Fichier HTML autonome à envoyer ou à mettre en ligne"><i class="ti ti-file-export"></i> Exporter en HTML</button>`}
+    ${!estDistrib() && typeof isAdmin === 'function' && isAdmin() ? `<button class="btn" onclick="tarifEcartsCatalogue()" title="Comparer les prix du tarif avec les articles du catalogue et les mettre à jour"><i class="ti ti-arrows-diff"></i> Comparer au catalogue</button>` : ''}</div>`;
   if (!TF.data) {
     c.innerHTML = '<div style="padding:20px;color:var(--text2)">Chargement du tarif…</div>';
     try { TF.data = await API.get('/tarif'); } catch (e) { c.innerHTML = `<div style="padding:20px;color:var(--danger)">${e_(e.message)}</div>`; return; }
@@ -43,6 +44,40 @@ async function renderTarif(ttl, c, a){
   });
 }
 window.renderTarif = renderTarif;
+
+// ── Comparaison tarif ↔ catalogue (administrateur) : choisir les références à mettre à jour ──
+const eurx = v => v == null ? '—' : (+v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+async function tarifEcartsCatalogue(){
+  showModal(`<div class="modal-header"><i class="ti ti-arrows-diff" style="color:var(--accent)"></i><h2>Tarif ↔ catalogue</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" id="tf-ec-b"><div style="color:var(--text2)">Comparaison en cours…</div></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">Fermer</button><button class="btn primary" id="tf-ec-go" onclick="tarifAppliquerCatalogue()" disabled><i class="ti ti-check"></i> Appliquer au catalogue</button></div>`);
+  const m = document.querySelector('#modal-area .modal'); if (m) m.style.maxWidth = '1000px';
+  let r; try { r = await API.get('/tarif/ecarts-catalogue'); } catch (e) { $('tf-ec-b').innerHTML = `<div style="color:var(--danger)">${e_(e.message)}</div>`; return; }
+  TF.ecarts = r;
+  const cel = (cat, tar, diff) => diff ? `<td style="text-align:right;white-space:nowrap"><s style="color:var(--text3)">${eurx(cat)}</s><br><b style="color:var(--accent)">${eurx(tar)}</b></td>` : `<td style="text-align:right;color:var(--text3)">${eurx(cat)}</td>`;
+  $('tf-ec-b').innerHTML = `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text2)">Tarif <b>${e_(r.edition || '')}</b> : <b>${r.ecarts.length}</b> article(s) du catalogue ont un prix différent. Cochez ceux à mettre à jour (prix distributeur HT et/ou prix public TTC). ${r.absents.length ? `${r.absents.length} référence(s) du tarif ne sont pas au catalogue (liste en bas).` : ''}</p>
+    ${r.ecarts.length ? `<label style="display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:13px"><input type="checkbox" id="tf-ec-all" checked onchange="document.querySelectorAll('.tf-ec-c').forEach(x=>x.checked=this.checked);tarifEcartsNb()"> Tout cocher</label>
+    <div style="max-height:52vh;overflow:auto;border:1px solid var(--border);border-radius:8px"><table class="table" style="width:100%;font-size:12.5px"><thead><tr><th></th><th>Référence</th><th>Tarif</th><th>Article du catalogue</th><th style="text-align:right">HT</th><th style="text-align:right">TTC</th></tr></thead><tbody>
+    ${r.ecarts.map(x => `<tr><td><input type="checkbox" class="tf-ec-c" value="${e_(x.ref)}" checked onchange="tarifEcartsNb()"></td><td style="font-family:monospace;white-space:nowrap">${e_(x.ref)}</td><td>${e_(x.designation)}</td><td style="color:var(--text2)">${e_(x.cat_designation || '')}${x.articles > 1 ? ` <small>(${x.articles} articles)</small>` : ''}</td>${cel(x.cat_ht, x.ht, x.d_ht)}${cel(x.cat_ttc, x.ttc, x.d_ttc)}</tr>`).join('')}
+    </tbody></table></div>` : '<div style="padding:10px;color:var(--success,#1a7f37)"><i class="ti ti-check"></i> Le catalogue est à jour avec le tarif.</div>'}
+    ${r.absents.length ? `<details style="margin-top:10px;font-size:12.5px"><summary>Références du tarif absentes du catalogue (${r.absents.length})</summary><div style="margin-top:6px;columns:2">${r.absents.map(x => `<div><span style="font-family:monospace">${e_(x.ref)}</span> — ${e_(x.designation)}</div>`).join('')}</div></details>` : ''}`;
+  tarifEcartsNb();
+}
+function tarifEcartsNb(){
+  const n = document.querySelectorAll('.tf-ec-c:checked').length, b = $('tf-ec-go');
+  if (b) { b.disabled = !n; b.innerHTML = `<i class="ti ti-check"></i> Appliquer au catalogue${n ? ' (' + n + ')' : ''}`; }
+}
+async function tarifAppliquerCatalogue(){
+  const refs = [...document.querySelectorAll('.tf-ec-c:checked')].map(x => x.value);
+  if (!refs.length) return;
+  const b = $('tf-ec-go'); if (b) { b.disabled = true; b.textContent = 'Mise à jour…'; }
+  try {
+    const r = await API.post('/tarif/appliquer-catalogue', { refs });
+    _toast(`Catalogue mis à jour : ${r.references} référence(s), ${r.articles} article(s)`, 'ti-check');
+    tarifEcartsCatalogue();
+  } catch (e) { _toast(e.message, 'ti-alert-circle', 'var(--danger)'); if (b) { b.disabled = false; tarifEcartsNb(); } }
+}
+window.tarifEcartsCatalogue = tarifEcartsCatalogue; window.tarifEcartsNb = tarifEcartsNb; window.tarifAppliquerCatalogue = tarifAppliquerCatalogue;
 
 // ── Vignette d'une pièce tirée de l'éclaté (zone du repère, recadrée) ──
 const ECL_C = TF.eclC = TF.eclC || {}, PAGE_C = TF.pageC = TF.pageC || {};
