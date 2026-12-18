@@ -70,18 +70,19 @@ function css(){
 .tf-cgv ul{margin:0 0 7px;padding-left:18px}.tf-cgv li{margin-bottom:3px}
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
-.tf-hero{display:grid;grid-template-columns:minmax(0,46%) 1fr;gap:16px;padding:14px 16px 12px;align-items:center;border-bottom:1px solid var(--tf-bd);background:linear-gradient(135deg,#ffffff 0%,#ffffff 55%,#eef4fa 100%)}
-.tf-phm{height:220px;display:flex;align-items:center;justify-content:center;background:#fff;border-radius:12px}
+.tf-hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;padding:14px 16px 10px;align-items:center;border-bottom:1px solid var(--tf-bd);background:linear-gradient(135deg,#ffffff 0%,#ffffff 55%,#eef4fa 100%)}
+.tf-phm{height:300px;display:flex;align-items:center;justify-content:center;background:#fff;border-radius:12px}
 .tf-phm img{max-width:100%;max-height:100%;object-fit:contain;cursor:zoom-in;mix-blend-mode:multiply}
 .tf-info{min-width:0;display:flex;flex-direction:column;gap:4px}
 .tf-info .tf-tt{font-size:22px;line-height:1.15}
-.tf-specs{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;margin-top:10px}
+.tf-specs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px 10px}
+.tf-sub{padding:10px 16px 12px;border-bottom:1px solid var(--tf-bd);background:#fbfcfe}.tf-sub .tf-tailles{margin-top:10px}
 .tf-specs div{background:#fff;border:1px solid var(--tf-bd);border-radius:9px;padding:5px 8px;min-width:0}
 .tf-specs small{display:block;font-size:10.5px;color:var(--tf-t3);text-transform:uppercase;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tf-specs b{font-size:13px;color:var(--tf-t1,#1d2530)}
 .tf-tailles{margin-top:10px}.tf-tailles small{display:block;font-size:10.5px;color:var(--tf-t3);text-transform:uppercase;letter-spacing:.02em;margin-bottom:4px}
 .tf-tailles div{display:flex;gap:6px;flex-wrap:wrap}
-.tf-tailles .tf-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.tf-opts .tf-tl{width:100%;box-sizing:border-box;justify-content:flex-start;line-height:1.25}
+.tf-tailles .tf-opts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.tf-opts .tf-tl{width:100%;box-sizing:border-box;justify-content:flex-start;line-height:1.25}
 .tf-tailles .tf-optn{display:block;font-size:11.5px;color:var(--tf-t3);margin-top:6px;line-height:1.4}.tf-sup{font-size:11px;font-weight:600;color:var(--tf-t3);white-space:nowrap;cursor:help}
 .tf-tl{border:1.5px solid var(--tf-bd);background:#fff;border-radius:8px;padding:4px 9px;font-size:12.5px;font-weight:700;color:var(--tf-t2);cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .tf-tl input{margin:0;accent-color:#fff;width:14px;height:14px;cursor:pointer}
@@ -113,7 +114,9 @@ function css(){
   .tf-b{height:28px;padding:0 7px;font-size:12px}
   .tf-b .ti,.tf-b .tf-lbl{display:none}.tf-b .tf-mini{display:inline}
 }
-@container (max-width:470px){ .tf-hero{grid-template-columns:1fr} .tf-phm{height:200px} .tf-tailles .tf-opts{grid-template-columns:1fr} }
+@container (max-width:620px){ .tf-phm{height:250px} }
+@container (max-width:520px){ .tf-tailles .tf-opts{grid-template-columns:repeat(2,minmax(0,1fr))} }
+@container (max-width:470px){ .tf-hero{grid-template-columns:1fr} .tf-phm{height:220px} .tf-specs{grid-template-columns:1fr 1fr} .tf-tailles .tf-opts{grid-template-columns:1fr} }
 @media (max-width:640px){.tf-top{flex-direction:column}.tf-ph{width:100%;height:200px}}
 `;
   document.head.appendChild(s);
@@ -186,19 +189,21 @@ function render(root, D, hooks){
           <div><span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? (m.lpp_en_cours ? 'FRE — Classe B — LPP en cours' : 'FRE — Classe B — LPP') : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}</div>
           ${m.ref ? `<div style="font-size:12px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}
           ${tailles.length ? `<div class="tf-tailles"><small>Largeur d’assise</small><div>${tailles.map(t => `<label class="tf-tl ${t === tSel ? 'on' : ''}" title="Afficher les références Suède pour ${t} cm"><input type="checkbox" data-taille="${t}" data-mod="${e_(m.code)}" ${t === tSel ? 'checked' : ''}> ${t} cm</label>`).join('')}</div></div>` : ''}
+          ${(() => { const p = (m.configs || []).map(c => +c.prix_ht).filter(x => x > 0); return p.length ? `<div class="tf-from">à partir de <b>${eur(Math.min(...p))}</b> HT</div>` : ''; })()}
+        </div>
+      </div>
+      <div class="tf-sub">
+          ${(() => { const cles = specsCles(m.caracteristiques); return cles.length ? `<div class="tf-specs">${cles.map(([k, v]) => `<div><small>${e_(k)}</small><b>${e_(v)}</b></div>`).join('')}</div>` : ''; })()}
           ${serie || vKitA ? `<div class="tf-tailles"><small>${serie ? 'Équipements de série (fiche de mesure)' : 'Options (fiche de mesure)'}</small><div class="tf-opts">
             ${serie ? `<label class="tf-tl ${op.ceint ? 'on' : ''}" title="De série"><input type="checkbox" data-opt="ceint" data-mod="${e_(m.code)}" ${op.ceint ? 'checked' : ''}> Ceinture</label>
             <label class="tf-tl ${op.ecl ? 'on' : ''}" title="Lumière, feux arrière, clignotants et feux de détresse"><input type="checkbox" data-opt="ecl" data-mod="${e_(m.code)}" ${op.ecl ? 'checked' : ''}> Kit éclairage</label>
-            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Support manette ou pantographe droit</label>
             <label class="tf-tl ${op.prot ? 'on' : ''}"><input type="checkbox" data-opt="prot" data-mod="${e_(m.code)}" ${op.prot ? 'checked' : ''}> Protège-vêtements</label>
+            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Support manette ou pantographe droit</label>
             <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Support manette ou pantographe gauche</label>` : ''}
             ${vKitA ? `<label class="tf-tl ${op.kita ? 'on' : ''}" title="Commande tierce personne"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Kit A (tierce personne)</label>` : ''}
           </div>
           ${serie && (op.ecl || op.prot) ? `<div class="tf-optn">Kit éclairage / protège-vêtements : inclus dans la Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants${vEcl && op.ecl ? ` (kit éclairage ${eur(vEcl.v.prix_ht)} HT)` : ''}${op.prot ? ', protège-vêtements sur demande' : ''}.</div>` : ''}
           ${op.kita && vKitA ? `<div class="tf-optn">Kit A : inclus dans la configuration « + kit A » ; ajouté comme accessoire payant (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes.</div>` : ''}</div>` : ''}
-          ${(() => { const cles = specsCles(m.caracteristiques); return cles.length ? `<div class="tf-specs">${cles.map(([k, v]) => `<div><small>${e_(k)}</small><b>${e_(v)}</b></div>`).join('')}</div>` : ''; })()}
-          ${(() => { const p = (m.configs || []).map(c => +c.prix_ht).filter(x => x > 0); return p.length ? `<div class="tf-from">à partir de <b>${eur(Math.min(...p))}</b> HT</div>` : ''; })()}
-        </div>
       </div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
         <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span><div class="tf-sref">${tt ? 'taille ' + tt + ' cm<br>' : ''}devis ${e_(c.ref)}</div>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
