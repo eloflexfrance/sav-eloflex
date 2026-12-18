@@ -13,9 +13,27 @@ const path = require('path');
 const FICHIER_INITIAL = path.join(__dirname, 'data', 'tarif-juillet-2026.json');
 const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // Fauteuil : on relie la référence de base (sans -E / -O / -W / -A) au modèle d'éclaté actuel (hors « Pre 2022 »)
+// Offre de prêt (contrat-cadre de prêt) : prioritaire sur l'« offre d'essai » imprimée dans le tarif PDF
+const OFFRE_PRET = {
+ "titre": "Fauteuils Eloflex France — offre de prêt (essai)",
+ "note": "Conditions de l’offre de prêt en vigueur : elles remplacent l’« offre d’essai » du tarif PDF de juillet 2026. Non valable sur les accessoires.",
+ "lignes": [
+  "Prêt à usage gratuit (commodat, articles 1875 à 1891 du Code civil) : Eloflex reste propriétaire du fauteuil. Réservé aux essais patients supervisés par un ergothérapeute.",
+  "Formalités : contrat-cadre de prêt signé une fois, puis un bon de prêt signé pour chaque fauteuil (il vaut état des lieux à la livraison).",
+  "Essai court : 15 à 30 jours calendaires maximum à compter de la livraison, sauf prolongation écrite.",
+  "Prêt long terme (3 mois minimum, renouvelable) : réservé aux partenaires sélectionnés ; matériel maintenu en état « quasi neuf », au moins un essai patient par mois en moyenne, bilan trimestriel des essais.",
+  "Expédition aux frais d’Eloflex (sauf mention contraire du bon de prêt). Conserver le carton d’origine et les mousses pendant toute la durée du prêt.",
+  "Retour : confirmer d’abord par e-mail le bon état général du fauteuil, puis le retourner dans son carton d’origine avec les mousses, dans le délai prévu (7 jours calendaires après la notification de fin de prêt).",
+  "Frais de retour : 50 € HT par fauteuil ; + 90 € HT si le carton d’origine et/ou les mousses manquent (140 € HT au total).",
+  "Remise en état (main d’œuvre et pièces) à la charge du distributeur avant chaque nouvel essai et avant le retour ; l’usure normale n’est pas facturée. Dommages importants, perte ou vol : selon le contrat-cadre de prêt (devis de réparation ou valeur du matériel).",
+  "Rachat possible à tout moment sur proposition du distributeur : prix fixé au jour de la vente, bon de commande et facture distincts."
+ ]
+};
 const MODELES_EN_PLUS = ['H2', 'L2'];   // modèles absents du PDF mais repris dans le tarif interactif (avec leur éclaté)
 const refBase = r => String(r || '').toUpperCase().replace(/-[A-Z0-9]+$/, '').replace(/[^0-9]/g, '');
 
+let _initial;
+const initial = () => { if (_initial === undefined) { try { _initial = JSON.parse(fs.readFileSync(FICHIER_INITIAL, 'utf8')); } catch (_) { _initial = null; } } return _initial; };
 let _ok = false;
 async function assurer(db) {
   if (_ok) return;
@@ -54,6 +72,9 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       const t = await db.get('SELECT id, nom, edition, data, created_at FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
       if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
       const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      // CGV mises en forme (sections, paragraphes, listes) : reprises du fichier si le tarif en base est plus ancien
+      if (!d.cgv_sections) { const f = initial(); if (f && f.cgv_sections) { d.cgv_sections = f.cgv_sections; d.cgv_pied = f.cgv_pied; } }
+      d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note;
       // Modèles d'éclatés repris dans le tarif : ceux du tarif (par référence, hors « Pre 2022 ») + modèles complémentaires
       const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
       const parRef = {};

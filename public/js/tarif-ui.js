@@ -60,7 +60,11 @@ function css(){
 .tf-note{font-size:12.5px;color:var(--tf-t2);background:var(--tf-bg);border-radius:10px;padding:10px 12px;margin-top:12px;line-height:1.5}
 .tf-box{background:var(--tf-card);border:1px solid var(--tf-bd);border-radius:14px;padding:14px 16px;margin-top:14px}
 .tf-box ul{margin:6px 0 0;padding-left:18px;line-height:1.55}
-.tf-cgv{white-space:pre-wrap;font-size:12.5px;line-height:1.5;color:var(--tf-t2);column-width:320px;column-gap:28px}
+.tf-cgv{font-size:13px;line-height:1.55;color:var(--tf-t2);column-width:330px;column-gap:32px;margin-top:10px}
+.tf-cgv h4{font-size:13.5px;font-weight:800;color:var(--tf-acc);margin:14px 0 4px;break-after:avoid}
+.tf-cgv h4:first-child{margin-top:0}
+.tf-cgv p{margin:0 0 7px;text-align:left}
+.tf-cgv ul{margin:0 0 7px;padding-left:18px}.tf-cgv li{margin-bottom:3px}
 .tf-vide{padding:24px;color:var(--tf-t3);text-align:center}
 .tf-mark{background:#fff3a3;border-radius:3px}
 .tf-in{width:92px;height:30px;border:1.5px solid var(--tf-bd);border-radius:7px;padding:0 7px;text-align:right;font-size:13px;font-weight:700;background:#fffdf5;color:inherit}
@@ -124,7 +128,7 @@ function render(root, D, hooks){
   const htmlFauteuils = (lppM.length ? `<div class="tf-h">Modèles avec LPP — Classe B <span>${e_(D.note_config || '')}</span></div><div class="tf-grid">${lppM.map(carteModele).join('')}</div>` : '')
     + (horsM.length ? `<div class="tf-h">Modèles hors LPP</div><div class="tf-grid">${horsM.map(carteModele).join('')}</div>` : '')
     + (autresM.length ? `<div class="tf-h">Autres modèles <span>Absents du tarif PDF : prix du catalogue de l’appli</span></div><div class="tf-grid">${autresM.map(carteModele).join('')}</div>` : '')
-    + (!q && !S.modele && (D.essai || []).length ? `<div class="tf-box"><b style="color:var(--tf-acc)">Fauteuils Eloflex France — offre d’essai</b> <span style="color:var(--tf-t3);font-size:12.5px">(non valable sur les accessoires)</span><ul>${D.essai.map(x => `<li>${e_(x)}</li>`).join('')}</ul></div>` : '');
+    + (!q && !S.modele && (D.essai || []).length ? `<div class="tf-box"><b style="color:var(--tf-acc)">${e_(D.essai_titre || 'Fauteuils Eloflex France — offre d’essai')}</b> <span style="color:var(--tf-t3);font-size:12.5px">${e_(D.essai_note || '(non valable sur les accessoires)')}</span><ul>${D.essai.map(x => `<li>${e_(x)}</li>`).join('')}</ul></div>` : '');
 
   // ── Accessoires ──
   const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => pourModele(v.modeles, S.modele)) }))
@@ -150,8 +154,10 @@ function render(root, D, hooks){
 
   // ── Conditions ──
   const htmlCond = `<div class="tf-box"><b style="color:var(--tf-acc)">Informations</b><ul><li>${e_(D.mentions || '')}</li><li>${e_(D.validite || '')}</li></ul></div>
-    ${(D.essai || []).length ? `<div class="tf-box"><b style="color:var(--tf-acc)">Offre d’essai</b> <span style="color:var(--tf-t3);font-size:12.5px">(non valable sur les accessoires)</span><ul>${D.essai.map(x => `<li>${e_(x)}</li>`).join('')}</ul></div>` : ''}
-    ${D.cgv ? `<div class="tf-box"><b style="color:var(--tf-acc)">Conditions et garanties 2026</b><div class="tf-cgv" style="margin-top:10px">${e_(D.cgv)}</div>${(D.cgv_pied || []).length ? `<div style="font-size:11.5px;color:var(--tf-t3);margin-top:10px">${D.cgv_pied.map(e_).join('<br>')}</div>` : ''}</div>` : ''}
+    ${(D.essai || []).length ? `<div class="tf-box"><b style="color:var(--tf-acc)">${e_(D.essai_titre || 'Fauteuils Eloflex France — offre d’essai')}</b> <span style="color:var(--tf-t3);font-size:12.5px">${e_(D.essai_note || '(non valable sur les accessoires)')}</span><ul>${D.essai.map(x => `<li>${e_(x)}</li>`).join('')}</ul></div>` : ''}
+    ${D.cgv || D.cgv_sections ? `<div class="tf-box"><b style="color:var(--tf-acc);font-size:15px">Conditions et garanties 2026</b><div class="tf-cgv">${(D.cgv_sections || []).length
+      ? D.cgv_sections.map(sec => `<h4>${e_(sec.titre)}</h4>${(sec.p || []).map(x => typeof x === 'string' ? `<p>${e_(x)}</p>` : `<ul>${(x.liste || []).map(li => `<li>${e_(li)}</li>`).join('')}</ul>`).join('')}`).join('')
+      : `<p style="white-space:pre-wrap">${e_(D.cgv)}</p>`}</div>${(D.cgv_pied || []).length ? `<div style="font-size:11.5px;color:var(--tf-t3);margin-top:10px">${D.cgv_pied.map(e_).join('<br>')}</div>` : ''}</div>` : ''}
     <div style="font-size:12.5px;color:var(--tf-t3);margin-top:12px">${e_(D.contact || '')}</div>`;
 
   const n = { fauteuils: mods.length, accessoires: accs.length, pieces: pcs.length };
