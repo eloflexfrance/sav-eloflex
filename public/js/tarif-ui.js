@@ -180,7 +180,7 @@ function render(root, D, hooks){
       if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `Commande tierce personne (kit A) — LPP 9948893 — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
       return out;
     };
-    const lignesDevis = c => [{ ref: c.ref, designation: c.designation + (choix ? ' — ' + choix : ''), pu: c.prix_ht, modele: m.nom }].concat(supplements(c));
+    const lignesDevis = c => [{ ref: refSuede(c)[0] || c.ref, designation: c.designation + (choix ? ' — ' + choix : ''), pu: c.prix_ht, modele: m.nom }].concat(supplements(c));
     const suppHt = c => supplements(c).reduce((t, l) => t + (+l.pu || 0), 0);
     const refSuede = c => { if (c.suede_tailles && tSel != null) { const k = Object.keys(c.suede_tailles).map(Number).find(t => t === tSel || ([43, 45].includes(t) && [43, 45].includes(tSel))); if (k != null) return [c.suede_tailles[k], k]; } return c.ref_suede ? [c.ref_suede, c.taille_suede] : [null, null]; };
     const ouvert = !!S.ouverts[m.code];
