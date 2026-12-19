@@ -38,7 +38,7 @@ async function renderTarif(ttl, c, a){
     sauverPrix: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates'))
       ? p => API.put('/tarif/prix', p) : null,
     vignette: loc => vignetteEclate(loc),
-    choisirImage: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? ref => choisirImage(ref) : null,
+    choisirImage: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (ref, opt) => choisirImage(ref, opt) : null,
     message: (m, err) => _toast(m, err ? 'ti-alert-circle' : 'ti-check', err ? 'var(--danger)' : undefined),
     apresRendu: () => { TF.etat = zone._tf; },
   });
@@ -116,19 +116,22 @@ async function vignetteEclate(loc){
   return c.toDataURL('image/jpeg', 0.8);
 }
 // ── Photo d'une pièce : choisie sur le poste, réduite, enregistrée sur l'article du catalogue ──
-function choisirImage(ref){
+function choisirImage(ref, opt){
+  opt = opt || {};
   return new Promise(ok => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
     inp.onchange = async () => {
       const f = inp.files && inp.files[0]; if (!f) return ok(null);
       try {
         const img = new Image(); img.src = URL.createObjectURL(f); await img.decode();
-        const k = Math.min(1, 800 / Math.max(img.width, img.height));
+        const k = Math.min(1, (opt.cible === 'fauteuil' ? 1000 : 800) / Math.max(img.width, img.height));
         const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
         const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
         const data = c.toDataURL('image/jpeg', 0.82);
-        const r = await API.post('/tarif/image', { ref, data });
-        _toast(`${ref} : photo enregistrée${r.catalogue ? ' sur l’article du catalogue' : ' dans le tarif (référence absente du catalogue)'}`, 'ti-check');
+        const r = await API.post('/tarif/image', { ref, data, ...opt });
+        _toast(opt.cible === 'fauteuil' ? `${opt.titre || ''} : photo enregistrée${r.eclate ? ' (aussi sur l’éclaté)' : ' dans le tarif'}`
+          : opt.cible === 'accessoire' ? `${opt.nom} : photo enregistrée dans le tarif`
+          : `${ref} : photo enregistrée${r.catalogue ? ' sur l’article du catalogue' : ' dans le tarif (référence absente du catalogue)'}`, 'ti-check');
         ok(data);
       } catch (e) { _toast('Erreur : ' + e.message, 'ti-alert-circle', 'var(--danger)'); ok(null); }
     };

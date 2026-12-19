@@ -100,6 +100,7 @@ function css(){
 .tf-vg{background:#f3f5f7 linear-gradient(90deg,#f3f5f7,#e8ecef,#f3f5f7);cursor:default}.tf-vg.vide{background:#f6f7f8;border-style:dashed}
 .tf-cam{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:6px;border:1px solid var(--tf-bd);background:#fff;cursor:pointer;font-size:12px;padding:0;display:flex;align-items:center;justify-content:center}
 .tf-cam .ti+.tf-mini{display:none!important}
+.tf-camg{position:absolute;right:6px;bottom:6px;height:30px;padding:0 10px;font-size:12px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .tf-lb{position:fixed;inset:0;background:rgba(10,15,20,.75);z-index:80;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:20px;cursor:zoom-out}
 .tf-lb img{max-width:min(92vw,720px);max-height:80vh;background:#fff;border-radius:12px;object-fit:contain}
 .tf-lb div{color:#fff;font-size:14px;font-weight:600}
@@ -191,7 +192,7 @@ function render(root, D, hooks){
     const ouvert = !!S.ouverts[m.code];
     return `<div class="tf-card" id="tf-m-${e_(m.code)}">
       <div class="tf-hero">
-        ${m.photo ? `<div class="tf-phm"><img src="${m.photo}" alt="${e_(m.nom)}" loading="lazy" data-zoom="${e_(m.nom)}" title="Agrandir"></div>` : ''}
+        ${m.photo || (edit && hooks.choisirImage) ? `<div class="tf-phm" style="position:relative">${m.photo ? `<img src="${m.photo}" alt="${e_(m.nom)}" loading="lazy" data-zoom="${e_(m.nom)}" title="Agrandir">` : ''}${edit && hooks.choisirImage ? `<button class="tf-b tf-camg" data-imgm="${e_(m.code)}" title="Importer une photo (remplace celle de l’éclaté)"><i class="ti ti-camera"></i>Changer la photo</button>` : ''}</div>` : ''}
         <div class="tf-info">
           <div class="tf-tt">${e_(m.nom)}</div>
           <div><span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? (m.lpp_en_cours ? 'FRE — Classe B — LPP en cours' : 'FRE — Classe B — LPP') : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}</div>
@@ -244,7 +245,7 @@ function render(root, D, hooks){
   const fdmAcc = S.modele && D.fdm && D.fdm[S.modele] && (D.fdm[S.modele].accessoires || []).length ? new Set(D.fdm[S.modele].accessoires.map(nRef)) : null;
   const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => fdmAcc ? fdmAcc.has(nRef(v.ref)) : pourModele(v.modeles, S.modele)) }))
     .filter(a => a.vs.length && match(a.nom, (a.description || []).join(' '), a.vs.map(v => v.ref + ' ' + v.modeles).join(' ')));
-  const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy" data-zoom="${e_(a.nom)}" title="Agrandir">` : ''}
+  const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo || (edit && hooks.choisirImage) ? `<div style="position:relative;flex-shrink:0">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy" data-zoom="${e_(a.nom)}" title="Agrandir">` : '<div class="tf-ph" style="border:1px dashed var(--tf-bd)"></div>'}${edit && hooks.choisirImage ? `<button class="tf-b tf-camg" data-imga="${e_(a.nom)}" title="Importer une photo"><i class="ti ti-camera"></i>Photo</button>` : ''}</div>` : ''}
       <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
     <div class="tf-tw"><table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
@@ -360,6 +361,12 @@ function render(root, D, hooks){
     lb.innerHTML = `<img src="${im.getAttribute('src')}" alt=""><div>${e_(im.dataset.zoom || '')}</div>`;
     lb.onclick = () => lb.remove(); document.body.appendChild(lb);
   });
+  root.querySelectorAll('[data-imgm]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation();
+    const m = (D.modeles || []).find(x => x.code === b.dataset.imgm); if (!m) return;
+    try { const r = await hooks.choisirImage(m.ref, { cible: 'fauteuil', code: m.code, eclate_id: m.eclate ? m.eclate.id : null, titre: m.nom }); if (r) { m.photo = r; render(root, D, hooks); } } catch (_) {} }));
+  root.querySelectorAll('[data-imga]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation();
+    const a = (D.accessoires || []).find(x => x.nom === b.dataset.imga); if (!a) return;
+    try { const r = await hooks.choisirImage(((a.variantes || [])[0] || {}).ref || a.nom, { cible: 'accessoire', nom: a.nom }); if (r) { a.photo = r; render(root, D, hooks); } } catch (_) {} }));
   root.querySelectorAll('[data-img]').forEach(b => b.addEventListener('click', async () => {
     try { const r = await hooks.choisirImage(b.dataset.img); if (r) { majPhoto(D, b.dataset.img, r); delete vgCache[nRef(b.dataset.img)]; render(root, D, hooks); } } catch (_) {}
   }));

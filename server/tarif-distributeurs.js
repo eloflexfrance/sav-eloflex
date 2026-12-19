@@ -99,6 +99,8 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       if (!d.fdm) { const f = initial(); if (f && f.fdm) d.fdm = f.fdm; }
       if (!d.cgv_sections) { const f = initial(); if (f && f.cgv_sections) { d.cgv_sections = f.cgv_sections; d.cgv_pied = f.cgv_pied; } }
       { const ph = photosAcc(); (d.accessoires || []).forEach(x => { const k = ph[x.nom] ? x.nom : Object.keys(ph).find(n => String(x.nom || '').startsWith(n)); if (k) x.photo = ph[k]; }); }
+      // Photos importées depuis la page Tarif (prioritaires) : accessoires par nom, fauteuils sans éclaté par code
+      { const pa = d.photos_acc || {}; (d.accessoires || []).forEach(x => { if (pa[x.nom]) x.photo = pa[x.nom]; }); }
       // Mention de validité reformulée (aussi pour le tarif déjà en base)
       if (/^Tarifs non contractuels, en vigueur au (\d{2})\/(\d{2})\/(\d{4})/.test(d.validite || '')) {
         const [, j, mo, a] = /(\d{2})\/(\d{2})\/(\d{4})/.exec(d.validite);
@@ -112,11 +114,11 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       }
       (d.modeles || []).forEach(m => { if (TAILLES_MODELE[m.code] && !m.tailles) m.tailles = TAILLES_MODELE[m.code]; });
       // Modèles d'éclatés repris dans le tarif : ceux du tarif (par référence, hors « Pre 2022 ») + modèles complémentaires
-      const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques, lien_web FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
+      const mods = await db.all(`SELECT id, nom, slug, ref_modele, caracteristiques, lien_web, updated_at FROM eclates_modeles WHERE nom NOT ILIKE '%pre 2022%'`).catch(() => []);
       const parRef = {};
-      mods.forEach(m => { const k = refBase(m.ref_modele); if (k && !parRef[k]) parRef[k] = { id: m.id, nom: m.nom, lien_web: m.lien_web || null }; });
-      const parNom = code => { const x = mods.find(y => new RegExp('\\b' + code + '$', 'i').test(String(y.nom).trim())); return x ? { id: x.id, nom: x.nom, lien_web: x.lien_web || null } : null; };
-      (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || parRef[refBase(String(m.ref || '').replace(/-\d+$/, ''))] || parNom(m.code) || null; if (m.eclate) m.photo = `/api/eclates/${m.eclate.id}/photo`; });   // photo fond blanc des éclatés
+      mods.forEach(m => { const k = refBase(m.ref_modele); if (k && !parRef[k]) parRef[k] = { id: m.id, nom: m.nom, lien_web: m.lien_web || null, v: m.updated_at ? new Date(m.updated_at).getTime() : 0 }; });
+      const parNom = code => { const x = mods.find(y => new RegExp('\\b' + code + '$', 'i').test(String(y.nom).trim())); return x ? { id: x.id, nom: x.nom, lien_web: x.lien_web || null, v: x.updated_at ? new Date(x.updated_at).getTime() : 0 } : null; };
+      (d.modeles || []).forEach(m => { m.eclate = parRef[refBase(m.ref)] || parRef[refBase(String(m.ref || '').replace(/-\d+$/, ''))] || parNom(m.code) || null; if (m.eclate) { m.photo = `/api/eclates/${m.eclate.id}/photo?v=${m.eclate.v || 0}`; delete m.eclate.v; } else if ((d.photos_mod || {})[m.code]) m.photo = d.photos_mod[m.code]; });   // photo fond blanc des éclatés
       // Libellé : « équipements de série » → « Nouvelle nomenclature CPAM » (aussi pour un tarif déjà en base)
       (d.modeles || []).forEach(m => (m.configs || []).forEach(c => { c.designation = String(c.designation || '').replace(/[ée]quipements de s[ée]rie/i, 'Nouvelle nomenclature CPAM'); }));
       // Références Suède (tableau « Correspondances réf. » de Commande Suède) : taille de série (45 cm, 43 cm pour le R)
@@ -148,7 +150,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         const fauteuils = cat.filter(c => (base && refBase(c.ref) === base) || new RegExp('mod[eè]le\\s+' + code + '\\b', 'i').test(c.designation || ''));
         let car = m.caracteristiques; try { if (typeof car === 'string') car = JSON.parse(car); } catch (_) { car = null; }
         (d.modeles = d.modeles || []).push({ code, nom: 'Modèle ' + code, lpp: false, hors_tarif: true, classe: 'Hors tarif ' + String(t.edition || '').toLowerCase(), ref: m.ref_modele || '',
-          photo: `/api/eclates/${m.id}/photo`, atouts: [], equipements: [],
+          photo: `/api/eclates/${m.id}/photo?v=${m.updated_at ? new Date(m.updated_at).getTime() : 0}`, atouts: [], equipements: [],
           caracteristiques: (car && Array.isArray(car.specs) ? car.specs : []).filter(x => Array.isArray(x) && x.length >= 2).map(x => [String(x[0]), String(x[1])]),
           configs: fauteuils.length ? fauteuils.map(c => ({ designation: c.designation, ref: c.ref, lppr: null, prix_ht: c.pxht != null ? +c.pxht : null, prix_public: c.prix_public_ttc != null ? +c.prix_public_ttc : ((d.fdm && d.fdm[code] && d.fdm[code].plv) || null) }))
             : [{ designation: 'Modèle ' + code, ref: m.ref_modele || '', lppr: null, prix_ht: null, prix_public: null }],
@@ -284,9 +286,27 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       const u = res.locals.user || {};
       if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
       const b = req.body || {}, r = norm(b.ref), data = String(b.data || '');
-      if (!r) return res.status(400).json({ error: 'Référence manquante' });
       if (data && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data)) return res.status(400).json({ error: 'Image invalide' });
       if (data.length > 3 * 1024 * 1024) return res.status(400).json({ error: 'Image trop lourde (3 Mo max)' });
+      // Photo d'un fauteuil : photo de l'éclaté (visible partout), sinon gardée dans le tarif
+      // Photo d'un accessoire : gardée dans le tarif, prioritaire sur la photo livrée avec l'appli
+      if (b.cible === 'fauteuil' || b.cible === 'accessoire') {
+        const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+        if (b.cible === 'fauteuil' && parseInt(b.eclate_id)) {
+          const e = await db.get('UPDATE eclates_modeles SET photo=$1, updated_at=NOW() WHERE id=$2 RETURNING id', [data || null, parseInt(b.eclate_id)]);
+          return res.json({ ok: true, eclate: e ? 1 : 0 });
+        }
+        if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+        const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+        const cle = String(b.cible === 'fauteuil' ? b.code : b.nom || '').slice(0, 120);
+        if (!cle) return res.status(400).json({ error: 'Article manquant' });
+        const champ = b.cible === 'fauteuil' ? 'photos_mod' : 'photos_acc';
+        d[champ] = d[champ] || {};
+        if (data) d[champ][cle] = data; else delete d[champ][cle];
+        await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+        return res.json({ ok: true, tarif: 1 });
+      }
+      if (!r) return res.status(400).json({ error: 'Référence manquante' });
       const rows = await db.all(`UPDATE catalogue SET image_data=$2, updated_at=NOW() WHERE regexp_replace(UPPER(ref),'[^A-Z0-9]','','g')=$1 RETURNING id`, [r, data || null]);
       let tarif = 0;
       const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
