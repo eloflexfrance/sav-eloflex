@@ -71,6 +71,39 @@ function tarifFormArticle(type, ctx){
   showModal(`<div class="modal-header"><i class="ti ti-plus" style="color:var(--accent)"></i><h2>${type === 'piece' ? 'Ajouter une pièce détachée' : ctx.nom ? 'Ajouter une variante — ' + e_(ctx.nom) : 'Ajouter un accessoire'}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body">${corps}<div style="font-size:12.5px;color:var(--text3)">L’article est ajouté au tarif en ligne (appli et espace distributeurs) et aux prochains exports HTML. La photo s’ajoute ensuite avec le bouton « Photo ».</div><div id="ta-a-msg" style="min-height:16px;font-size:13px;margin-top:6px"></div></div>
     <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="ta-a-go"><i class="ti ti-check"></i> Ajouter</button></div>`);
+  // Recherche dans le catalogue pendant la saisie du nom / de la désignation ou de la référence
+  const champsRech = type === 'piece' ? ['ta-a-des', 'ta-a-ref'] : ['ta-a-nom', 'ta-a-ref'];
+  let minut = null, dern = '';
+  const fmt = v => v == null ? '—' : (+v).toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
+  champsRech.forEach(id => {
+    const inp = $(id); if (!inp) return;
+    const boite = document.createElement('div'); boite.className = 'ta-sugg'; boite.style.cssText = 'display:none;border:1px solid var(--border);border-radius:10px;margin:-6px 0 10px;max-height:240px;overflow:auto;background:var(--card,#fff);box-shadow:0 6px 18px rgba(0,0,0,.08)';
+    inp.closest('.form-group').after(boite);
+    inp.addEventListener('input', () => {
+      clearTimeout(minut);
+      const q = inp.value.trim();
+      document.querySelectorAll('.ta-sugg').forEach(b => { if (b !== boite) b.style.display = 'none'; });
+      if (q.length < 2 || (id === 'ta-a-nom' && (ctx.noms || []).includes(q))) { boite.style.display = 'none'; return; }
+      minut = setTimeout(async () => {
+        dern = q; let l = [];
+        try { l = await API.get('/tarif/recherche-catalogue?q=' + encodeURIComponent(q)); } catch (_) {}
+        if (dern !== q) return;
+        boite.innerHTML = l.length ? `<div style="font-size:11.5px;color:var(--text3);padding:6px 10px">Articles du catalogue — cliquez pour reprendre la référence, la désignation et les prix</div>` + l.map((x, i) => `<div class="ta-sg" data-i="${i}" style="display:flex;gap:10px;align-items:center;padding:7px 10px;border-top:1px solid var(--border);cursor:${x.au_tarif ? 'not-allowed' : 'pointer'};${x.au_tarif ? 'opacity:.55' : ''}">
+            <span style="font-family:monospace;font-size:12px;min-width:120px">${e_(x.ref)}</span><span style="flex:1;font-size:13px">${e_(x.designation || '')}${x.has_image ? ' <i class="ti ti-photo" title="Photo au catalogue" style="color:var(--text3)"></i>' : ''}</span>
+            <span style="font-size:12px;white-space:nowrap">${fmt(x.pxht)} HT · ${fmt(x.prix_public_ttc)} TTC</span>${x.au_tarif ? '<span style="font-size:11px;color:var(--warning,#b54708);white-space:nowrap">déjà au tarif</span>' : ''}</div>`).join('')
+          : `<div style="font-size:12.5px;color:var(--text3);padding:8px 10px">Aucun article du catalogue ne correspond : saisissez l’article manuellement.</div>`;
+        boite.style.display = '';
+        boite.querySelectorAll('.ta-sg').forEach(el => el.onclick = () => {
+          const x = l[+el.dataset.i]; if (!x || x.au_tarif) return;
+          const met = (i, v) => { const e = $(i); if (e && v != null && v !== '') e.value = String(v).replace('.', ','); };
+          met('ta-a-ref', x.ref); met('ta-a-ht', x.pxht); met('ta-a-ttc', x.prix_public_ttc);
+          if (type === 'piece') met('ta-a-des', x.designation);
+          else { const n = $('ta-a-nom'); if (n && (id === 'ta-a-nom' || !n.value.trim())) n.value = x.designation || n.value; const z = $('ta-a-neuf'); if (z && n) z.style.display = (ctx.noms || []).includes(n.value.trim()) ? 'none' : ''; }
+          boite.style.display = 'none';
+        });
+      }, 250);
+    });
+  });
   const nomI = $('ta-a-nom');
   if (nomI) nomI.oninput = () => { const z = $('ta-a-neuf'); if (z) z.style.display = (ctx.noms || []).includes(nomI.value.trim()) ? 'none' : ''; };
   $('ta-a-go').onclick = async () => {

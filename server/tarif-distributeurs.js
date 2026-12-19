@@ -167,6 +167,8 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       // Photos des pièces : photo propre au tarif, sinon photo de l'article du catalogue (servie par /tarif/image/:ref)
       const avecImg = new Set((await db.all(`SELECT regexp_replace(UPPER(ref),'[^A-Z0-9]','','g') AS r FROM catalogue WHERE image_data IS NOT NULL AND image_data <> ''`).catch(() => [])).map(x => x.r));
       (d.pieces || []).forEach(p => { if (!p.photo && avecImg.has(norm(p.ref))) p.img = `/api/tarif/image/${encodeURIComponent(p.ref)}`; });
+      // Accessoire ajouté sans photo : photo de l'article du catalogue (1re variante qui en a une)
+      (d.accessoires || []).forEach(x => { if (x.photo) return; const v = (x.variantes || []).find(v => avecImg.has(norm(v.ref))); if (v) x.photo = `/api/tarif/image/${encodeURIComponent(v.ref)}`; });
       res.json({ id: t.id, nom: t.nom, edition: t.edition, maj: t.created_at, ...d, eclates });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -352,6 +354,26 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       d.modifications = (d.modifications || []).concat([{ ref, champ: 'ajout ' + b.type, avant: null, apres: null, par: qui, le }]).slice(-500);
       await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
       res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Recherche dans le catalogue de l'appli (ajout d'un article au tarif) : par référence ou désignation
+  router.get('/tarif/recherche-catalogue', async (req, res) => {
+    try {
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const brute = String(req.query.q || '').replace(/[\u00a0\u202f\t\r\n]+/g, ' ').trim().slice(0, 60);
+      if (brute.length < 2) return res.json([]);
+      const compact = brute.replace(/[\s.\-_/]+/g, '');
+      const mots = brute.split(/\s+/).filter(Boolean).slice(0, 5);
+      const conds = mots.map((_, i) => `(designation ILIKE $${i + 2} OR ref ILIKE $${i + 2} OR COALESCE(ref_fournisseur,'') ILIKE $${i + 2})`).join(' AND ');
+      const rows = await db.all(`SELECT ref, designation, pxht, prix_public_ttc, (image_data IS NOT NULL AND image_data <> '') AS has_image
+        FROM catalogue WHERE (regexp_replace(COALESCE(ref,''),'[\\s.\\-_/]','','g') ILIKE $1 OR regexp_replace(COALESCE(ref_fournisseur,''),'[\\s.\\-_/]','','g') ILIKE $1 OR (${conds}))
+        ORDER BY (regexp_replace(COALESCE(ref,''),'[\\s.\\-_/]','','g') ILIKE $1) DESC, COALESCE(en_sommeil,false), ref LIMIT 15`,
+        [`%${compact}%`, ...mots.map(m => `%${m}%`)]);
+      const t = await db.get('SELECT data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      const d = t ? (typeof t.data === 'string' ? JSON.parse(t.data) : t.data) : {};
+      const dans = new Set([...(d.pieces || []).map(p => norm(p.ref)), ...(d.accessoires || []).flatMap(a => (a.variantes || []).map(v => norm(v.ref)))]);
+      res.json(rows.map(r => ({ ref: r.ref, designation: r.designation, pxht: r.pxht == null ? null : +r.pxht, prix_public_ttc: r.prix_public_ttc == null ? null : +r.prix_public_ttc, has_image: !!r.has_image, au_tarif: dans.has(norm(r.ref)) })));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
   router.post('/tarif/article/supprimer', async (req, res) => {
