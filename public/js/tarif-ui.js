@@ -212,7 +212,7 @@ function render(root, D, hooks){
           <div class="tf-tt">${e_(m.nom)}</div>
           <div><span class="tf-cl ${lpp ? '' : 'hl'}">${e_(lpp ? (m.lpp_en_cours ? 'FRE — Classe B — LPP en cours' : 'FRE — Classe B — LPP') : m.hors_tarif ? 'Hors tarif PDF — prix de l’appli' : 'Produit hors LPP')}</span>${(m.atouts || []).map(a => `<span class="tf-cl at">${e_(a.charAt(0) + a.slice(1).toLowerCase())}</span>`).join('')}</div>
           ${m.ref ? `<div style="font-size:12px;color:var(--tf-t3);margin-top:6px">Réf. <span class="tf-ref">${e_(m.ref)}</span></div>` : ''}
-          ${tailles.length ? `<div class="tf-tailles"><small>Largeur d’assise</small><div>${tailles.map(t => `<label class="tf-tl ${t === tSel ? 'on' : ''}" title="Afficher les références Suède pour ${t} cm"><input type="checkbox" data-taille="${t}" data-mod="${e_(m.code)}" ${t === tSel ? 'checked' : ''}> ${t} cm</label>`).join('')}</div></div>` : ''}
+          ${tailles.length ? `<div class="tf-tailles"><small>Largeur d’assise</small><div>${tailles.map(t => `<label class="tf-tl ${t === tSel ? 'on' : ''}" title="Choisir une largeur d’assise de ${t} cm"><input type="checkbox" data-taille="${t}" data-mod="${e_(m.code)}" ${t === tSel ? 'checked' : ''}> ${t} cm</label>`).join('')}</div></div>` : ''}
           ${(() => { const p = (m.configs || []).map(c => +c.prix_ht).filter(x => x > 0); return p.length ? `<div class="tf-from">à partir de <b>${eur(Math.min(...p))}</b> HT</div>` : ''; })()}
         </div>
       </div>
