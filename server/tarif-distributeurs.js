@@ -412,6 +412,30 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       res.json({ ok: true, n });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+  // Ordre d'affichage : accessoires (avec leur rubrique) ou pièces détachées (catégories + lignes, par référence)
+  router.post('/tarif/ordre', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const b = req.body || {}, ordre = Array.isArray(b.ordre) ? b.ordre.slice(0, 2000) : [];
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      const trier = (liste, cle, rang) => { const pos = new Map(rang.map((k, i) => [k, i])); return liste.map((x, i) => [x, pos.has(cle(x)) ? pos.get(cle(x)) : 1e6 + i]).sort((a, b) => a[1] - b[1]).map(x => x[0]); };
+      if (b.type === 'accessoires') {
+        const grp = new Map(ordre.filter(o => o && o.nom).map(o => [String(o.nom), o.groupe]));
+        d.accessoires = trier(d.accessoires || [], a => a.nom, ordre.map(o => String((o && o.nom) || '')));
+        (d.accessoires || []).forEach(a => { const g = grp.get(a.nom); if (g === 'Gamme Ease' || g === 'Accessoires') a.groupe = g; });
+      } else if (b.type === 'pieces') {
+        const cat = new Map(ordre.filter(o => o && o.ref).map(o => [norm(o.ref), o.categorie]));
+        d.pieces = trier(d.pieces || [], p => norm(p.ref), ordre.map(o => norm(o && o.ref)));
+        (d.pieces || []).forEach(p => { const c = cat.get(norm(p.ref)); if (c) p.categorie = String(c).slice(0, 60); });
+      } else return res.status(400).json({ error: 'Type inconnu' });
+      await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
   router.post('/tarif/article/supprimer', async (req, res) => {
     try {
       await assurer(db);

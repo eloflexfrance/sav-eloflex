@@ -43,6 +43,7 @@ async function renderTarif(ttl, c, a){
     message: (m, err) => _toast(m, err ? 'ti-alert-circle' : 'ti-check', err ? 'var(--danger)' : undefined),
     ajouterArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ctx) => tarifFormArticle(type, ctx) : null,
     renommer: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, nom, info, cats) => tarifRenommer(type, nom, info, cats) : null,
+    ordonner: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? body => API.post('/tarif/ordre', body).catch(e => { _toast(e.message, 'ti-alert-circle', 'var(--danger)'); tarifRecharger(); }) : null,
     supprimerArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ref, des) => tarifSupprimerArticle(type, ref, des) : null,
     apresRendu: () => { TF.etat = zone._tf; },
   });

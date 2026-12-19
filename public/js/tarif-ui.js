@@ -100,6 +100,9 @@ function css(){
 .tf-vg{background:#f3f5f7 linear-gradient(90deg,#f3f5f7,#e8ecef,#f3f5f7);cursor:default}.tf-vg.vide{background:#f6f7f8;border-style:dashed}
 .tf-cam{position:absolute;right:2px;bottom:2px;width:22px;height:22px;border-radius:6px;border:1px solid var(--tf-bd);background:#fff;cursor:pointer;font-size:12px;padding:0;display:flex;align-items:center;justify-content:center}
 .tf-cam .ti+.tf-mini{display:none!important}
+.tf-ord{display:flex;gap:4px;align-items:center;padding:8px 12px 0}.tf-drag{cursor:grab;font-size:16px;color:var(--tf-t3);padding:0 4px;user-select:none;display:inline-block}.tf-drag:active{cursor:grabbing}
+.tf-mv{width:24px;height:24px;border:1px solid var(--tf-bd);border-radius:6px;background:#fff;cursor:pointer;font-size:12px;line-height:1;padding:0;margin-right:2px;color:var(--tf-t2)}.tf-mv:hover{border-color:var(--tf-acc);color:var(--tf-acc)}
+.tf-drop-av{box-shadow:inset 0 4px 0 #E8792B!important}.tf-drop-ap{box-shadow:inset 0 -4px 0 #E8792B!important}.tf-card.tf-drop-av{box-shadow:-4px 0 0 #E8792B!important}.tf-card.tf-drop-ap{box-shadow:4px 0 0 #E8792B!important}
 .tf-camg{position:absolute;right:6px;bottom:6px;height:30px;padding:0 10px;font-size:12px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.18)}
 .tf-lb{position:fixed;inset:0;background:rgba(10,15,20,.75);z-index:80;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:20px;cursor:zoom-out}
 .tf-lb img{max-width:min(92vw,720px);max-height:80vh;background:#fff;border-radius:12px;object-fit:contain}
@@ -150,6 +153,7 @@ function render(root, D, hooks){
     return `<button class="tf-b" data-ecl="${e_(nRef(ref))}" data-tt="${e_(titre)}" title="Voir la pièce sur l’éclaté (${l.length} emplacement${l.length > 1 ? 's' : ''})"><i class="ti ti-schema"></i><span class="tf-lbl">Éclaté</span><span class="tf-mini">Éclaté</span></button>`; };
   const btnAddN = lignes => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify(lignes))}" title="Ajouter à la demande de devis${lignes.length > 1 ? ' (avec ' + (lignes.length - 1) + ' accessoire' + (lignes.length > 2 ? 's' : '') + ')' : ''}"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
   const varPour = (re, code) => { for (const a of (D.accessoires || [])) { if (!re.test(a.nom)) continue; const v = (a.variantes || []).find(x => pourModele(x.modeles, code)); if (v) return { a, v }; } return null; };
+  const ordo = !!(edit && hooks.ordonner);
   const btnSuppr = (type, ref, des) => edit && hooks.supprimerArticle ? `<button class="tf-b" data-suppr-art="${type}" data-ref="${e_(ref)}" data-des="${e_(des)}" title="Retirer du tarif" style="color:#b42318"><i class="ti ti-trash"></i><span class="tf-mini">✕</span></button>` : '';
   const btnAdd = (ref, des, pu, modele) => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify({ ref, designation: des, pu, modele: modele || '' }))}" title="Ajouter à la demande de devis"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
 
@@ -246,14 +250,14 @@ function render(root, D, hooks){
   const fdmAcc = S.modele && D.fdm && D.fdm[S.modele] && (D.fdm[S.modele].accessoires || []).length ? new Set(D.fdm[S.modele].accessoires.map(nRef)) : null;
   const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => fdmAcc ? fdmAcc.has(nRef(v.ref)) : pourModele(v.modeles, S.modele)) }))
     .filter(a => a.vs.length && match(a.nom, (a.description || []).join(' '), a.vs.map(v => v.ref + ' ' + v.modeles).join(' ')));
-  const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo || (edit && hooks.choisirImage) ? `<div style="position:relative;flex-shrink:0">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy" data-zoom="${e_(a.nom)}" title="Agrandir">` : '<div class="tf-ph" style="border:1px dashed var(--tf-bd)"></div>'}${edit && hooks.choisirImage ? `<button class="tf-b tf-camg" data-imga="${e_(a.nom)}" title="Importer une photo"><i class="ti ti-camera"></i>Photo</button>` : ''}</div>` : ''}
+  const carteAcc = a => `<div class="tf-card tf-acc" ${ordo ? `data-acc="${e_(a.nom)}" data-grp="${e_(a.groupe || 'Accessoires')}"` : ''}>${ordo ? `<div class="tf-ord"><span class="tf-drag" draggable="true" data-drag="acc" data-k="${e_(a.nom)}" title="Glisser pour déplacer">⠿</span><button class="tf-mv" data-mv="acc" data-k="${e_(a.nom)}" data-dir="-1" title="Monter">↑</button><button class="tf-mv" data-mv="acc" data-k="${e_(a.nom)}" data-dir="1" title="Descendre">↓</button></div>` : ''}<div class="tf-top">${a.photo || (edit && hooks.choisirImage) ? `<div style="position:relative;flex-shrink:0">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy" data-zoom="${e_(a.nom)}" title="Agrandir">` : '<div class="tf-ph" style="border:1px dashed var(--tf-bd)"></div>'}${edit && hooks.choisirImage ? `<button class="tf-b tf-camg" data-imga="${e_(a.nom)}" title="Importer une photo"><i class="ti ti-camera"></i>Photo</button>` : ''}</div>` : ''}
       <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}${edit && hooks.renommer ? ` <button class="tf-b" data-ren="accessoire" data-nom="${e_(a.nom)}" title="Modifier le nom et la description" style="height:26px;padding:0 8px;font-size:12px;vertical-align:middle"><i class="ti ti-pencil"></i>Modifier</button>` : ''}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
     <div class="tf-tw"><table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
         ${edit ? px(v.ref, 'ht', v.prix_ht, '', 'px') : `<td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td>`}${px(v.ref, 'pub', v.prix_public)}
         <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}${btnSuppr('accessoire', v.ref, a.nom + ' — ' + v.modeles)}</td></tr>`).join('')}</tbody></table></div>${edit && hooks.ajouterArticle ? `<div style="padding:6px 12px 10px"><button class="tf-b" data-add-art="accessoire" data-nom="${e_(a.nom)}"><i class="ti ti-plus"></i>Ajouter une variante</button></div>` : ''}</div>`;
   const accA = accs.filter(a => a.groupe !== 'Gamme Ease'), accE = accs.filter(a => a.groupe === 'Gamme Ease');
-  const htmlAcc = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px"><button class="tf-b pl" data-add-art="accessoire"><i class="ti ti-plus"></i>Ajouter un accessoire</button></div>` : '') + (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
+  const htmlAcc = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="tf-b pl" data-add-art="accessoire"><i class="ti ti-plus"></i>Ajouter un accessoire</button>${ordo ? '<button class="tf-b" data-az="acc"><i class="ti ti-sort-ascending-letters"></i>Trier A → Z</button>' : ''}</div>` : '') + (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
     + (accE.length ? `<div class="tf-h">Gamme Ease — fait main en Suède</div><div class="tf-grid tf-ga">${accE.map(carteAcc).join('')}</div>` : '');
 
   // ── Pièces détachées ──
@@ -269,10 +273,10 @@ function render(root, D, hooks){
     return `<td class="tf-thumb"><div class="tf-vg vide"></div>${camera}</td>`;
   };
   // Une carte par catégorie, sur 2 colonnes (1 sur écran étroit), empilées sans trou
-  const htmlPieces = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px"><button class="tf-b pl" data-add-art="piece"><i class="ti ti-plus"></i>Ajouter une pièce détachée</button></div>` : '') + (cats.length ? `<div class="tf-cols">${cats.map(cat => { const l = pcs.filter(p => p.categorie === cat);
-    return `<div class="tf-card tf-pc"><div class="tf-pch">${e_(cat)}${edit && hooks.renommer ? ` <button class="tf-b" data-ren="categorie" data-nom="${e_(cat)}" title="Renommer la catégorie" style="height:24px;padding:0 7px;font-size:11.5px"><i class="ti ti-pencil"></i>Renommer</button>` : ''}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></div>
+  const htmlPieces = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px;display:flex;gap:8px;flex-wrap:wrap"><button class="tf-b pl" data-add-art="piece"><i class="ti ti-plus"></i>Ajouter une pièce détachée</button>${ordo ? '<button class="tf-b" data-az="pc"><i class="ti ti-sort-ascending-letters"></i>Trier A → Z</button>' : ''}</div>` : '') + (cats.length ? `<div class="tf-cols">${cats.map(cat => { const l = pcs.filter(p => p.categorie === cat);
+    return `<div class="tf-card tf-pc" ${ordo ? `data-cat="${e_(cat)}"` : ''}><div class="tf-pch">${ordo ? `<span class="tf-drag" draggable="true" data-drag="cat" data-k="${e_(cat)}" title="Glisser pour déplacer la catégorie">⠿</span><button class="tf-mv" data-mv="cat" data-k="${e_(cat)}" data-dir="-1" title="Monter">↑</button><button class="tf-mv" data-mv="cat" data-k="${e_(cat)}" data-dir="1" title="Descendre">↓</button>` : ''}${e_(cat)}${edit && hooks.renommer ? ` <button class="tf-b" data-ren="categorie" data-nom="${e_(cat)}" title="Renommer la catégorie" style="height:24px;padding:0 7px;font-size:11.5px"><i class="ti ti-pencil"></i>Renommer</button>` : ''}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></div>
       <div class="tf-tw"><table class="tf-t tf-tp"><thead><tr><th style="width:60px"></th><th>Désignation (l’unité)</th><th class="num">Tarif HT</th><th class="num">Public TTC</th><th></th></tr></thead><tbody>
-      ${l.map(p => `<tr>${vignette(p)}<td><div style="font-weight:600">${e_(p.designation)}</div><div class="tf-ref" style="color:var(--tf-t3);margin-top:2px">${e_(p.ref)}</div></td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
+      ${l.map(p => `<tr ${ordo ? `data-pk="${e_(p.ref)}" data-pcat="${e_(p.categorie)}"` : ''}>${vignette(p)}<td><div style="font-weight:600">${ordo ? `<span class="tf-drag" draggable="true" data-drag="pc" data-k="${e_(p.ref)}" title="Glisser pour déplacer">⠿</span><button class="tf-mv" data-mv="pc" data-k="${e_(p.ref)}" data-dir="-1" title="Monter">↑</button><button class="tf-mv" data-mv="pc" data-k="${e_(p.ref)}" data-dir="1" title="Descendre">↓</button> ` : ''}${e_(p.designation)}</div><div class="tf-ref" style="color:var(--tf-t3);margin-top:2px">${e_(p.ref)}</div></td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
         <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}${btnSuppr('piece', p.ref, p.designation)}</td></tr>`).join('')}
       </tbody></table></div></div>`; }).join('')}</div>` : '');
 
@@ -366,6 +370,45 @@ function render(root, D, hooks){
     categories: [...new Set((D.pieces || []).map(p => p.categorie))], noms: (D.accessoires || []).map(a => a.nom) })));
   root.querySelectorAll('[data-ren]').forEach(b => b.addEventListener('click', () => { const a = (D.accessoires || []).find(x => x.nom === b.dataset.nom);
     hooks.renommer(b.dataset.ren, b.dataset.nom, a ? { description: a.description || [], groupe: a.groupe } : {}, [...new Set((D.pieces || []).map(p => p.categorie))]); }));
+  // ── Réorganisation (glisser-déposer + flèches) ──
+  if (ordo) {
+    const sauverAcc = () => hooks.ordonner({ type: 'accessoires', ordre: (D.accessoires || []).map(a => ({ nom: a.nom, groupe: a.groupe || 'Accessoires' })) });
+    const sauverPc = () => hooks.ordonner({ type: 'pieces', ordre: (D.pieces || []).map(p => ({ ref: p.ref, categorie: p.categorie })) });
+    const deplacer = (liste, i, j) => { const [x] = liste.splice(i, 1); liste.splice(j, 0, x); };
+    const regrouperCats = cats => { const o = cats.length ? cats : [...new Set(D.pieces.map(p => p.categorie))]; D.pieces = o.flatMap(c => D.pieces.filter(p => p.categorie === c)).concat(D.pieces.filter(p => !o.includes(p.categorie))); };
+    const listeCats = () => [...new Set((D.pieces || []).map(p => p.categorie))];
+    const fini = sauver => { sauver(); render(root, D, hooks); };
+    // Flèches : échange avec le voisin (même rubrique / même catégorie)
+    root.querySelectorAll('[data-mv]').forEach(b => b.addEventListener('click', ev => { ev.stopPropagation();
+      const dir = +b.dataset.dir, k = b.dataset.k;
+      if (b.dataset.mv === 'acc') { const L = D.accessoires, i = L.findIndex(a => a.nom === k); if (i < 0) return; const g = L[i].groupe || 'Accessoires';
+        let j = i + dir; while (j >= 0 && j < L.length && (L[j].groupe || 'Accessoires') !== g) j += dir; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; fini(sauverAcc); }
+      else if (b.dataset.mv === 'cat') { const C = listeCats(), i = C.indexOf(k), j = i + dir; if (i < 0 || j < 0 || j >= C.length) return; deplacer(C, i, j); regrouperCats(C); fini(sauverPc); }
+      else { const L = D.pieces, i = L.findIndex(p => p.ref === k); if (i < 0) return; const c = L[i].categorie;
+        let j = i + dir; while (j >= 0 && j < L.length && L[j].categorie !== c) j += dir; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; fini(sauverPc); } }));
+    // Glisser-déposer
+    let glisse = null;
+    root.querySelectorAll('[data-drag]').forEach(h => h.addEventListener('dragstart', ev => { glisse = { type: h.dataset.drag, k: h.dataset.k }; ev.dataTransfer.effectAllowed = 'move'; try { ev.dataTransfer.setData('text/plain', h.dataset.k); } catch (_) {} }));
+    const cibles = { acc: '[data-acc]', cat: '[data-cat]', pc: '[data-pk]' };
+    const nettoyer = () => root.querySelectorAll('.tf-drop-av,.tf-drop-ap').forEach(x => x.classList.remove('tf-drop-av', 'tf-drop-ap'));
+    const apres = (el, ev, horiz) => { const r = el.getBoundingClientRect(); return horiz ? ev.clientX > r.left + r.width / 2 : ev.clientY > r.top + r.height / 2; };
+    Object.entries(cibles).forEach(([type, sel]) => root.querySelectorAll(sel).forEach(el => {
+      el.addEventListener('dragover', ev => { if (!glisse || glisse.type !== type) return; ev.preventDefault(); nettoyer(); el.classList.add(apres(el, ev, type === 'acc') ? 'tf-drop-ap' : 'tf-drop-av'); });
+      el.addEventListener('dragleave', () => el.classList.remove('tf-drop-av', 'tf-drop-ap'));
+      el.addEventListener('drop', ev => { if (!glisse || glisse.type !== type) return; ev.preventDefault(); ev.stopPropagation(); nettoyer();
+        const ap = apres(el, ev, type === 'acc'), g = glisse; glisse = null;
+        if (type === 'acc') { const L = D.accessoires, i = L.findIndex(a => a.nom === g.k); if (i < 0 || el.dataset.acc === g.k) return; const [x] = L.splice(i, 1);
+          x.groupe = el.dataset.grp || x.groupe; let j = L.findIndex(a => a.nom === el.dataset.acc); L.splice(j + (ap ? 1 : 0), 0, x); fini(sauverAcc); }
+        else if (type === 'cat') { const C = listeCats(), i = C.indexOf(g.k); if (i < 0 || el.dataset.cat === g.k) return; C.splice(i, 1); const j = C.indexOf(el.dataset.cat); C.splice(j + (ap ? 1 : 0), 0, g.k); regrouperCats(C); fini(sauverPc); }
+        else { const L = D.pieces, i = L.findIndex(p => p.ref === g.k); if (i < 0 || el.dataset.pk === g.k) return; const [x] = L.splice(i, 1);
+          x.categorie = el.dataset.pcat || x.categorie; const j = L.findIndex(p => p.ref === el.dataset.pk); L.splice(j + (ap ? 1 : 0), 0, x); regrouperCats(listeCats()); fini(sauverPc); } }); }));
+    root.addEventListener('dragend', () => { glisse = null; nettoyer(); });
+    // Tri alphabétique
+    root.querySelectorAll('[data-az]').forEach(b => b.addEventListener('click', () => {
+      const cmp = (a, b) => String(a).localeCompare(String(b), 'fr', { sensitivity: 'base', numeric: true });
+      if (b.dataset.az === 'acc') { D.accessoires.sort((a, b) => cmp(a.nom, b.nom)); fini(sauverAcc); }
+      else { const C = listeCats().sort(cmp); D.pieces.sort((a, b) => C.indexOf(a.categorie) - C.indexOf(b.categorie) || cmp(a.designation, b.designation)); fini(sauverPc); } }));
+  }
   root.querySelectorAll('[data-suppr-art]').forEach(b => b.addEventListener('click', () => hooks.supprimerArticle(b.dataset.supprArt, b.dataset.ref, b.dataset.des)));
   root.querySelectorAll('[data-imgm]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation();
     const m = (D.modeles || []).find(x => x.code === b.dataset.imgm); if (!m) return;
