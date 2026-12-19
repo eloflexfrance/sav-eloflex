@@ -409,7 +409,7 @@ function monterApi(router, deps) {
     try {
       const u = res.locals.user || {};
       if (u.role !== 'distributeur') return res.json({ interne: true, email: u.email || null, nom: u.nom || null });
-      const c = await db.get('SELECT id, nom, email, tel, portable, adresse, adresse2, cp, ville FROM clients WHERE id=$1', [u.distributeur.client_id]);
+      const c = await db.get('SELECT id, nom, contact, email, tel, portable, adresse, adresse2, cp, ville FROM clients WHERE id=$1', [u.distributeur.client_id]);
       res.json({ client: c, email: u.email });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -450,8 +450,9 @@ function monterApi(router, deps) {
       const recap = mailRecap([
         ['N° de demande', `<b>${escH(numero)}</b>`],
         [interne ? 'Demandeur' : 'Distributeur', `<b>${escH(c.nom)}</b>${interne ? ` <span style="color:#888">(compte ${escH(u.nom || '')} — ${escH(u.email || '')})</span>` : ''}`],
+        ...(b.coordonnees && typeof b.coordonnees === 'object' ? [['Coordonnées', ['magasin', 'nom', 'adresse', 'cpville', 'tel', 'mail'].map(k => k === 'cpville' ? [b.coordonnees.cp, b.coordonnees.ville].filter(Boolean).join(' ') : b.coordonnees[k]).filter(Boolean).map(x => escH(String(x).slice(0, 200))).join('<br>')]] : []),
         ['Votre référence', escH(b.reference || '')],
-        ['Adresse de livraison', escH(b.adresse || '').replace(/\n/g, '<br>')],
+        [b.coordonnees ? (b.livraison_differente ? 'Adresse de livraison (différente)' : 'Adresse de livraison') : 'Adresse de livraison', escH(b.adresse || '').replace(/\n/g, '<br>')],
         ['Informations complémentaires', `<b>${escH(b.commentaire || '').replace(/\n/g, '<br>')}</b>`],
         ...(photos.length ? [['Photos jointes', `<b>${photos.length}</b> photo(s) en pièce jointe (et dans le PDF)`]] : []),
       ]);

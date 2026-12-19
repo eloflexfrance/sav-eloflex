@@ -164,10 +164,10 @@ function render(root, D, hooks){
     if (op.ceint === undefined) op.ceint = true;          // équipement de série : ceinture cochée par défaut
     if (op.supp === undefined) op.supp = 'droit';         // équipement de série : support de manette droit par défaut
     const serie = !!fdm.equip_serie;
-    const vKitA = varPour(/^kit a\b/i, m.code);
+    const vKitA = varPour(/^kit a\b/i, m.code), vEcl = varPour(/direction et feux/i, m.code);
     const vPant = cote => { for (const a of (D.accessoires || [])) { if (!/^pantographe/i.test(a.nom)) continue;
       const v = (a.variantes || []).find(x => pourModele(x.modeles, m.code) && new RegExp(cote, 'i').test(x.modeles)); if (v) return { a, v }; } return null; };
-    const choixSerie = serie ? [op.ceint ? 'ceinture' : '', op.supp ? `support de manette ${op.supp}` : '', op.pant ? `pantographe ${op.pant}` : '', op.prot ? 'protège-vêtements' : ''] : [];
+    const choixSerie = serie ? [op.ceint ? 'ceinture' : '', op.supp ? `support de manette ${op.supp}` : '', op.pant ? `pantographe ${op.pant}` : '', op.ecl ? 'kit feux stop' : '', op.prot ? 'protège-vêtements' : ''] : [];
     const choix = [tSel ? `assise ${tSel} cm` : ''].concat(choixSerie).filter(Boolean).join(', ');
     // Lignes de devis : fauteuil + accessoires payants.
     // Équipements « nouvelle nomenclature » (pantographe, protège-vêtements) : inclus dans les configurations LPPR (-E/-O/-W/-A),
@@ -176,6 +176,7 @@ function render(root, D, hooks){
     const supplements = c => {
       const out = [], base = !c.lppr, avecA = /-A$/i.test(String(c.ref || ''));
       if (serie && base && op.pant) { const vp = vPant(op.pant); out.push(vp ? { ref: vp.v.ref, designation: `Pantographe ${op.pant} — ${m.nom}`, pu: vp.v.prix_ht, modele: m.nom } : { ref: '', designation: `Pantographe ${op.pant} — ${m.nom}`, pu: null, modele: m.nom }); }
+      if (serie && base && op.ecl) out.push(vEcl ? { ref: vEcl.v.ref, designation: `Kit feux stop (${vEcl.a.nom}) — ${m.nom}`, pu: vEcl.v.prix_ht, modele: m.nom } : { ref: '', designation: `Kit feux stop — ${m.nom}`, pu: null, modele: m.nom });
       if (serie && base && op.prot) out.push({ ref: '', designation: `Protège-vêtements — ${m.nom}`, pu: null, modele: m.nom });
       if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `Commande tierce personne (kit A) — LPP 9948893 — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
       return out;
@@ -205,9 +206,10 @@ function render(root, D, hooks){
           <div class="tf-tailles"><small>Équipement nouvelle nomenclature</small><div class="tf-opts">
             <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Pantographe droit</label>
             <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Pantographe gauche</label>
+            <label class="tf-tl ${op.ecl ? 'on' : ''}"><input type="checkbox" data-opt="ecl" data-mod="${e_(m.code)}" ${op.ecl ? 'checked' : ''}> Kit feux stop</label>
             <label class="tf-tl ${op.prot ? 'on' : ''}"><input type="checkbox" data-opt="prot" data-mod="${e_(m.code)}" ${op.prot ? 'checked' : ''}> Protège-vêtements</label>
           </div>
-          ${op.pant || op.prot ? `<div class="tf-optn">Inclus dans les configurations Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants${op.pant && vPant(op.pant) ? ` (pantographe ${eur(vPant(op.pant).v.prix_ht)} HT)` : ''}${op.prot ? ', protège-vêtements sur demande' : ''}.</div>` : ''}</div>` : ''}
+          ${op.pant || op.ecl || op.prot ? `<div class="tf-optn">Inclus dans les configurations Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants : ${[op.pant ? `pantographe ${vPant(op.pant) ? eur(vPant(op.pant).v.prix_ht) + ' HT' : 'sur demande'}` : '', op.ecl ? `kit feux stop ${vEcl ? eur(vEcl.v.prix_ht) + ' HT' : 'sur demande'}` : '', op.prot ? 'protège-vêtements sur demande' : ''].filter(Boolean).join(', ')}.</div>` : ''}</div>` : ''}
           ${vKitA ? `<div class="tf-tailles"><small>Accessoires complémentaires</small><div class="tf-opts">
             <label class="tf-tl ${op.kita ? 'on' : ''}" title="Kit A" style="grid-column:1/-1"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Commande tierce personne (kit A) — code LPP 9948893</label>
           </div>

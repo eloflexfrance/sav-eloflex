@@ -152,6 +152,16 @@ if (typeof EN_STR !== 'undefined') Object.assign(EN_STR, {
   "Distributeur": "Dealer",
   "Nom du distributeur": "Dealer name",
   "Adresse de livraison": "Delivery address",
+  "Vos coordonnées": "Your details",
+  "Nom du magasin": "Shop name",
+  "Nom Prénom": "Last name First name",
+  "Adresse": "Address",
+  "CP": "Postcode",
+  "Ville": "City",
+  "Téléphone": "Phone",
+  "Mail": "E-mail",
+  "Adresse de livraison différente": "Different delivery address",
+  "Merci de compléter les champs obligatoires (en rouge).": "Please fill in the required fields (in red).",
   "Supprimer": "Delete",
   "Société / demandeur": "Company / requester",
   "Réf.": "Ref.",
@@ -198,6 +208,16 @@ const SV_UI = {
 "Préparation des photos…": "Förbereder foton…",
 "Ajoutez au moins une pièce, une photo ou décrivez votre besoin dans « Informations complémentaires ».": "Lägg till minst en del, ett foto eller beskriv ditt behov under ”Övrig information”.",
 "Adresse de livraison": "Leveransadress",
+"Vos coordonnées": "Era uppgifter",
+"Nom du magasin": "Butikens namn",
+"Nom Prénom": "Efternamn Förnamn",
+"Adresse": "Adress",
+"CP": "Postnummer",
+"Ville": "Ort",
+"Téléphone": "Telefon",
+"Mail": "E-post",
+"Adresse de livraison différente": "Annan leveransadress",
+"Merci de compléter les champs obligatoires (en rouge).": "Fyll i de obligatoriska fälten (i rött).",
 "Ajouter une pièce non trouvée dans les éclatés": "Lägg till en del som inte finns i sprängskisserna",
 "Ajoutez au moins une pièce ou décrivez votre besoin dans « Informations complémentaires ».": "Lägg till minst en del eller beskriv ditt behov under ”Övrig information”.",
 "Continuer mes recherches": "Fortsätt söka",
@@ -1388,6 +1408,11 @@ async function ouvrirPanier(){
   E._moi = moi;
   const f = E._panForm = E._panForm || {};
   const v = (k, d) => e_(f[k] != null ? f[k] : (d || ''));
+  // Coordonnées pré-remplies depuis la fiche du distributeur connecté (modifiables)
+  const defCo = moi.interne ? { magasin: '', nom: moi.nom || '', mail: moi.email || '' } : {
+    magasin: c.nom || '', nom: c.contact || '', adresse: [c.adresse, c.adresse2].filter(Boolean).join(', '), cp: c.cp || '', ville: c.ville || '',
+    tel: c.tel || c.portable || '', mail: moi.email || String(c.email || '').split(/[,;\s]+/)[0] || '' };
+  E._defCo = defCo;
   showModal(`<div class="modal-header"><i class="ti ti-file-invoice" style="color:var(--accent)"></i><h2>${TV('Demande de devis — pièces détachées')}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
     <div class="modal-body">
       ${p.length ? '' : `<div style="font-size:13.5px;color:var(--text2);background:var(--bg);border-radius:10px;padding:12px 14px;margin-bottom:6px"><i class="ti ti-info-circle"></i> ${TV('Ouvrez un éclaté et cliquez sur « Ajouter au devis » à côté des pièces souhaitées. Vous pouvez aussi ajouter une pièce que vous ne trouvez pas, ou simplement décrire votre besoin dans « Informations complémentaires ».')}</div>`}
@@ -1400,11 +1425,11 @@ async function ouvrirPanier(){
       </div>
       <div class="form-group" style="margin-top:14px"><label class="form-label">${TV('Informations complémentaires')}</label>
         <textarea class="form-input" id="pan-com" rows="4" oninput="panierForm('com',this.value)" placeholder="${TV('Tout ce qui peut nous aider : n° de série du fauteuil, description d’une pièce introuvable, urgence, contraintes de livraison, question…')}">${v('com')}</textarea></div>
-      <div class="grid-2">
-        ${moi.interne ? `<div class="form-group"><label class="form-label">${TV('Société / demandeur')}</label><input class="form-input" id="pan-distrib" oninput="panierForm('distrib',this.value)" value="${v('distrib', (typeof CURRENT_USER!=='undefined' && CURRENT_USER && CURRENT_USER.nom) || '')}" placeholder="${TV('Nom du distributeur')}"></div>` : ''}
-        <div class="form-group"><label class="form-label">${TV('Votre référence')}</label><input class="form-input" id="pan-ref" oninput="panierForm('ref',this.value)" value="${v('ref')}" placeholder="${TV('ex. n° de dossier patient, n° interne…')}"></div>
-        <div class="form-group" style="grid-column:1/-1"><label class="form-label">${TV('Adresse de livraison')}</label><textarea class="form-input" id="pan-adr" rows="3" oninput="panierForm('adr',this.value)">${v('adr', adrFiche)}</textarea></div>
-      </div>
+      <div class="form-group"><label class="form-label">${TV('Votre référence')}</label><input class="form-input" id="pan-ref" oninput="panierForm('ref',this.value)" value="${v('ref')}" placeholder="${TV('ex. n° de dossier patient, n° interne…')}"></div>
+      <div class="form-label" style="font-weight:700;margin:6px 0 6px">${TV('Vos coordonnées')}</div>
+      ${panierBlocCoord('', f, defCo)}
+      <label style="display:flex;gap:8px;align-items:center;margin:12px 0 6px;font-weight:600;cursor:pointer"><input type="checkbox" id="pan-diff" ${f.diff ? 'checked' : ''} onchange="panierForm('diff',this.checked);document.getElementById('pan-livr').style.display=this.checked?'':'none'"> ${TV('Adresse de livraison différente')}</label>
+      <div id="pan-livr" style="${f.diff ? '' : 'display:none'}"><div class="form-label" style="font-weight:700;margin:4px 0 6px">${TV('Adresse de livraison')}</div>${panierBlocCoord('l_', f, {})}</div>
       <div style="font-size:12px;color:var(--text3)">${p.some(l => l.pu != null) ? TV('Montants indicatifs, tarifs distributeur HT en vigueur, hors frais de port. Eloflex vous adresse le devis définitif (frais de port et délai compris).') : TV('Eloflex vous adresse le devis : prix, frais de port et délai de livraison.')}</div>
       <div id="pan-msg" style="font-size:13px;margin-top:6px;min-height:16px"></div>
     </div>
@@ -1458,6 +1483,24 @@ async function panierPhotosAjout(files){
   dessinerPhotosPanier();
 }
 function panierPhotoRetirer(i){ photosPanier().splice(i, 1); dessinerPhotosPanier(); }
+const PAN_CO = [['magasin', 'Nom du magasin'], ['nom', 'Nom Prénom'], ['adresse', 'Adresse'], ['cp', 'CP'], ['ville', 'Ville'], ['tel', 'Téléphone'], ['mail', 'Mail']];
+function panierBlocCoord(pre, f, def){
+  const val = k => e_(f[pre + k] != null ? f[pre + k] : (def[k] || ''));
+  const req = k => pre === '' || (k !== 'tel' && k !== 'mail');
+  const ch = (k, lab, span, type) => `<div class="form-group" style="margin:0;grid-column:${span}"><label class="form-label">${TV(lab)}${req(k) ? ' *' : ''}</label><input class="form-input" type="${type || 'text'}" id="pan-${pre}${k}" oninput="panierForm('${pre}${k}',this.value);this.style.borderColor=''" value="${val(k)}"></div>`;
+  return `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px">${ch('magasin', 'Nom du magasin', '1/-1')}${ch('nom', 'Nom Prénom', '1/-1')}${ch('adresse', 'Adresse', '1/-1')}${ch('cp', 'CP', 'auto')}${ch('ville', 'Ville', 'span 2')}${ch('tel', 'Téléphone', 'auto', 'tel')}${ch('mail', 'Mail', 'span 2', 'email')}</div>`;
+}
+function panierCoord(pre){ const o = {}; PAN_CO.forEach(([k]) => { o[k] = String(($('pan-' + pre + k) || {}).value || '').trim(); }); return o; }
+function panierCoordValide(){
+  const co = panierCoord(''), diff = !!($('pan-diff') || {}).checked, li = panierCoord('l_');
+  const manque = PAN_CO.map(([k]) => k).filter(k => !co[k]).map(k => 'pan-' + k);
+  if (co.mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(co.mail)) manque.push('pan-mail');
+  if (diff) ['magasin', 'nom', 'adresse', 'cp', 'ville'].filter(k => !li[k]).forEach(k => manque.push('pan-l_' + k));
+  manque.forEach(id => { const el = $(id); if (el) el.style.borderColor = 'var(--danger)'; });
+  if (manque.length) { const mm = $('pan-msg'); if (mm) mm.innerHTML = '<span style="color:var(--danger)">' + TV('Merci de compléter les champs obligatoires (en rouge).') + '</span>'; const el = $(manque[0]); if (el) el.focus(); return null; }
+  return { co, diff, li };
+}
+const panierAdrTexte = o => [o.magasin, o.nom, o.adresse, [o.cp, o.ville].filter(Boolean).join(' '), o.tel ? 'Tél. ' + o.tel : '', o.mail].filter(Boolean).join('\n');
 function panierForm(k, val){ (E._panForm = E._panForm || {})[k] = val; const mm = $('pan-msg'); if (mm) mm.innerHTML = ''; }
 function panierLigneLibre(){
   const p = panierLire();
@@ -1495,10 +1538,12 @@ function viderPanier(){ if (!confirm(TV('Vider la demande de devis ?'))) return;
 async function bonCommandePDF(envoyer){
   const p = panierLire().filter(l => !l.libre || String(l.designation || l.ref || '').trim());
   const moi = E._moi || {}, c = moi.client || {};
-  const ref = ($('pan-ref') || {}).value || '', adr = ($('pan-adr') || {}).value || '', com = ($('pan-com') || {}).value || '';
+  const coord = panierCoordValide(); if (!coord) return;
+  const ref = ($('pan-ref') || {}).value || '', com = ($('pan-com') || {}).value || '';
+  const adr = panierAdrTexte(coord.diff ? coord.li : coord.co);
   const photos = photosPanier().slice();
   if (!p.length && !com.trim() && !photos.length) { const mm = $('pan-msg'); if (mm) mm.innerHTML = '<span style="color:var(--danger)">' + TV('Ajoutez au moins une pièce, une photo ou décrivez votre besoin dans « Informations complémentaires ».') + '</span>'; return; }
-  const distrib = moi.interne ? (($('pan-distrib') || {}).value || '') : (c.nom || '');
+  const distrib = coord.co.magasin || (moi.interne ? '' : (c.nom || ''));
   const now = new Date(), pad = n => String(n).padStart(2, '0');
   const numero = `DDV-WEB-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
   // PDF en anglais pour une interface en anglais / suédois
@@ -1525,7 +1570,7 @@ async function bonCommandePDF(envoyer){
   doc.setTextColor(0, 0, 0); doc.setFontSize(9.5);
   const bloc = (x, titre, lignes) => { doc.setFont('helvetica', 'bold'); doc.text(titre, x, y); doc.setFont('helvetica', 'normal'); let yy = y + 5; lignes.filter(Boolean).forEach(t => { doc.splitTextToSize(String(t), 85).forEach(s => { doc.text(s, x, yy); yy += 4.5; }); }); return yy; };
   const y1 = bloc(L0, P('Demande'), [`${P('N°')} : ${numero}`, `Date : ${now.toLocaleDateString(EN ? 'en-GB' : 'fr-FR')}`, ref ? `${P('Votre référence')} : ${ref}` : null]);
-  const y2 = bloc(110, moi.interne ? P('Demandeur') : P('Distributeur'), [distrib, moi.email || c.email ? 'E-mail : ' + (moi.email || String(c.email || '').split(/[,;\s]+/)[0]) : null, (c.tel || c.portable) ? P('Tél.') + ' : ' + (c.tel || c.portable) : null]);
+  const y2 = bloc(110, moi.interne ? P('Demandeur') : P('Distributeur'), [coord.co.magasin, coord.co.nom, coord.co.adresse, [coord.co.cp, coord.co.ville].filter(Boolean).join(' '), coord.co.tel ? P('Tél.') + ' : ' + coord.co.tel : null, coord.co.mail ? 'E-mail : ' + coord.co.mail : null]);
   y = Math.max(y1, y2) + 3;
   if (adr.trim()) { const ya = bloc(L0, P('Adresse de livraison'), adr.split('\n')); y = ya + 3; }
   // Tableau
@@ -1582,7 +1627,7 @@ async function bonCommandePDF(envoyer){
   const btn = $('pan-envoyer'); if (btn) { btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> ' + TV('Envoi…'); }
   try {
     const data = doc.output('datauristring').split(',')[1];
-    await API.post('/espace/bon-commande', { numero, reference: ref, adresse: adr, commentaire: com, distributeur: distrib,
+    await API.post('/espace/bon-commande', { numero, reference: ref, adresse: adr, commentaire: com, distributeur: distrib, coordonnees: coord.co, livraison_differente: coord.diff,
       lignes: p.map(l => ({ ref: l.ref, designation: l.designation, modele: l.modele, qte: l.qte, pu: l.pu })), pdf: { nom: nomFic, data },
       photos: photos.map((f, i) => ({ nom: `${numero}_photo${i + 1}.jpg`, data: f.data.split(',')[1] })) });
     doc.save(nomFic);
