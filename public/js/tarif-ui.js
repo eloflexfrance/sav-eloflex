@@ -420,15 +420,6 @@ function render(root, D, hooks){
   root.querySelectorAll('[data-img]').forEach(b => b.addEventListener('click', async () => {
     try { const r = await hooks.choisirImage(b.dataset.img); if (r) { majPhoto(D, b.dataset.img, r); delete vgCache[nRef(b.dataset.img)]; render(root, D, hooks); } } catch (_) {}
   }));
-  // Accessoires : la dernière carte d'une rangée incomplète s'élargit pour ne pas laisser de trou
-  const combler = () => root.querySelectorAll('.tf-grid.tf-ga').forEach(g => {
-    const cartes = [...g.children].filter(x => x.classList.contains('tf-card')); cartes.forEach(c => { c.style.gridColumn = ''; });
-    const cols = getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length || 1, reste = cartes.length % cols;
-    if (cols > 1 && reste) cartes[cartes.length - 1].style.gridColumn = `span ${cols - reste + 1}`;
-  });
-  combler();
-  if (!root._tfRO && typeof ResizeObserver !== 'undefined') { root._tfRO = new ResizeObserver(() => { clearTimeout(root._tfROt); root._tfROt = setTimeout(combler, 60); }); root._tfRO.observe(root); }
-  root._tfCombler = combler;
   if (hooks.apresRendu) hooks.apresRendu();
 }
 
