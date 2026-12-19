@@ -247,7 +247,7 @@ function render(root, D, hooks){
   const accs = (D.accessoires || []).map(a => ({ ...a, vs: (a.variantes || []).filter(v => fdmAcc ? fdmAcc.has(nRef(v.ref)) : pourModele(v.modeles, S.modele)) }))
     .filter(a => a.vs.length && match(a.nom, (a.description || []).join(' '), a.vs.map(v => v.ref + ' ' + v.modeles).join(' ')));
   const carteAcc = a => `<div class="tf-card tf-acc"><div class="tf-top">${a.photo || (edit && hooks.choisirImage) ? `<div style="position:relative;flex-shrink:0">${a.photo ? `<img class="tf-ph" src="${a.photo}" alt="${e_(a.nom)}" loading="lazy" data-zoom="${e_(a.nom)}" title="Agrandir">` : '<div class="tf-ph" style="border:1px dashed var(--tf-bd)"></div>'}${edit && hooks.choisirImage ? `<button class="tf-b tf-camg" data-imga="${e_(a.nom)}" title="Importer une photo"><i class="ti ti-camera"></i>Photo</button>` : ''}</div>` : ''}
-      <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
+      <div style="flex:1;min-width:0"><div class="tf-tt" style="font-size:16px">${e_(a.nom)}${edit && hooks.renommer ? ` <button class="tf-b" data-ren="accessoire" data-nom="${e_(a.nom)}" title="Modifier le nom et la description" style="height:26px;padding:0 8px;font-size:12px;vertical-align:middle"><i class="ti ti-pencil"></i>Modifier</button>` : ''}</div><ul class="tf-desc">${(a.description || []).map(x => `<li>${e_(x)}</li>`).join('')}</ul></div></div>
     <div class="tf-tw"><table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
         ${edit ? px(v.ref, 'ht', v.prix_ht, '', 'px') : `<td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td>`}${px(v.ref, 'pub', v.prix_public)}
@@ -270,7 +270,7 @@ function render(root, D, hooks){
   };
   // Une carte par catégorie, sur 2 colonnes (1 sur écran étroit), empilées sans trou
   const htmlPieces = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px"><button class="tf-b pl" data-add-art="piece"><i class="ti ti-plus"></i>Ajouter une pièce détachée</button></div>` : '') + (cats.length ? `<div class="tf-cols">${cats.map(cat => { const l = pcs.filter(p => p.categorie === cat);
-    return `<div class="tf-card tf-pc"><div class="tf-pch">${e_(cat)}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></div>
+    return `<div class="tf-card tf-pc"><div class="tf-pch">${e_(cat)}${edit && hooks.renommer ? ` <button class="tf-b" data-ren="categorie" data-nom="${e_(cat)}" title="Renommer la catégorie" style="height:24px;padding:0 7px;font-size:11.5px"><i class="ti ti-pencil"></i>Renommer</button>` : ''}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></div>
       <div class="tf-tw"><table class="tf-t tf-tp"><thead><tr><th style="width:60px"></th><th>Désignation (l’unité)</th><th class="num">Tarif HT</th><th class="num">Public TTC</th><th></th></tr></thead><tbody>
       ${l.map(p => `<tr>${vignette(p)}<td><div style="font-weight:600">${e_(p.designation)}</div><div class="tf-ref" style="color:var(--tf-t3);margin-top:2px">${e_(p.ref)}</div></td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
         <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}${btnSuppr('piece', p.ref, p.designation)}</td></tr>`).join('')}
@@ -364,6 +364,8 @@ function render(root, D, hooks){
   });
   root.querySelectorAll('[data-add-art]').forEach(b => b.addEventListener('click', () => hooks.ajouterArticle(b.dataset.addArt, { nom: b.dataset.nom || '',
     categories: [...new Set((D.pieces || []).map(p => p.categorie))], noms: (D.accessoires || []).map(a => a.nom) })));
+  root.querySelectorAll('[data-ren]').forEach(b => b.addEventListener('click', () => { const a = (D.accessoires || []).find(x => x.nom === b.dataset.nom);
+    hooks.renommer(b.dataset.ren, b.dataset.nom, a ? { description: a.description || [], groupe: a.groupe } : {}, [...new Set((D.pieces || []).map(p => p.categorie))]); }));
   root.querySelectorAll('[data-suppr-art]').forEach(b => b.addEventListener('click', () => hooks.supprimerArticle(b.dataset.supprArt, b.dataset.ref, b.dataset.des)));
   root.querySelectorAll('[data-imgm]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation();
     const m = (D.modeles || []).find(x => x.code === b.dataset.imgm); if (!m) return;
@@ -374,6 +376,15 @@ function render(root, D, hooks){
   root.querySelectorAll('[data-img]').forEach(b => b.addEventListener('click', async () => {
     try { const r = await hooks.choisirImage(b.dataset.img); if (r) { majPhoto(D, b.dataset.img, r); delete vgCache[nRef(b.dataset.img)]; render(root, D, hooks); } } catch (_) {}
   }));
+  // Accessoires : la dernière carte d'une rangée incomplète s'élargit pour ne pas laisser de trou
+  const combler = () => root.querySelectorAll('.tf-grid.tf-ga').forEach(g => {
+    const cartes = [...g.children].filter(x => x.classList.contains('tf-card')); cartes.forEach(c => { c.style.gridColumn = ''; });
+    const cols = getComputedStyle(g).gridTemplateColumns.split(' ').filter(Boolean).length || 1, reste = cartes.length % cols;
+    if (cols > 1 && reste) cartes[cartes.length - 1].style.gridColumn = `span ${cols - reste + 1}`;
+  });
+  combler();
+  if (!root._tfRO && typeof ResizeObserver !== 'undefined') { root._tfRO = new ResizeObserver(() => { clearTimeout(root._tfROt); root._tfROt = setTimeout(combler, 60); }); root._tfRO.observe(root); }
+  root._tfCombler = combler;
   if (hooks.apresRendu) hooks.apresRendu();
 }
 

@@ -376,6 +376,42 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       res.json(rows.map(r => ({ ref: r.ref, designation: r.designation, pxht: r.pxht == null ? null : +r.pxht, prix_public_ttc: r.prix_public_ttc == null ? null : +r.prix_public_ttc, has_image: !!r.has_image, au_tarif: dans.has(norm(r.ref)) })));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
+  // Renommer un accessoire (nom + description) ou une catégorie de pièces détachées
+  router.post('/tarif/renommer', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const b = req.body || {}, ancien = String(b.ancien || ''), nouveau = String(b.nouveau || '').trim().slice(0, 120);
+      if (!ancien || !nouveau) return res.status(400).json({ error: 'Nom obligatoire' });
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      let n = 0;
+      if (b.type === 'categorie') {
+        (d.pieces || []).forEach(p => { if (p.categorie === ancien) { p.categorie = nouveau; n++; } });
+      } else {
+        const a = (d.accessoires || []).find(x => x.nom === ancien);
+        if (!a) return res.status(404).json({ error: 'Accessoire introuvable' });
+        if (nouveau !== ancien && (d.accessoires || []).some(x => x.nom === nouveau)) return res.status(400).json({ error: `Un accessoire « ${nouveau} » existe déjà` });
+        if (nouveau !== ancien) {
+          // la photo suit l'accessoire (photo importée, sinon photo livrée avec l'appli)
+          d.photos_acc = d.photos_acc || {};
+          const ph = photosAcc(), k = ph[ancien] ? ancien : Object.keys(ph).find(x => ancien.startsWith(x));
+          if (d.photos_acc[ancien]) { d.photos_acc[nouveau] = d.photos_acc[ancien]; delete d.photos_acc[ancien]; }
+          else if (k) d.photos_acc[nouveau] = ph[k];
+          a.nom = nouveau;
+        }
+        if (Array.isArray(b.description)) a.description = b.description.map(x => String(x).replace(/^[•\-\s]+/, '').trim().slice(0, 160)).filter(Boolean).slice(0, 8);
+        if (b.groupe === 'Gamme Ease' || b.groupe === 'Accessoires') a.groupe = b.groupe;
+        n = 1;
+      }
+      if (!n) return res.status(404).json({ error: 'Rien à renommer' });
+      d.modifications = (d.modifications || []).concat([{ ref: ancien, champ: 'renommage ' + (b.type || 'accessoire'), avant: ancien, apres: nouveau, par: u.nom || u.email || null, le: new Date().toISOString() }]).slice(-500);
+      await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      res.json({ ok: true, n });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
   router.post('/tarif/article/supprimer', async (req, res) => {
     try {
       await assurer(db);

@@ -42,6 +42,7 @@ async function renderTarif(ttl, c, a){
     choisirImage: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (ref, opt) => choisirImage(ref, opt) : null,
     message: (m, err) => _toast(m, err ? 'ti-alert-circle' : 'ti-check', err ? 'var(--danger)' : undefined),
     ajouterArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ctx) => tarifFormArticle(type, ctx) : null,
+    renommer: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, nom, info, cats) => tarifRenommer(type, nom, info, cats) : null,
     supprimerArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ref, des) => tarifSupprimerArticle(type, ref, des) : null,
     apresRendu: () => { TF.etat = zone._tf; },
   });
@@ -120,6 +121,27 @@ function tarifFormArticle(type, ctx){
     const b = $('ta-a-go'); b.disabled = true;
     try { await API.post('/tarif/article', body); closeModal(); _toast(`${body.ref} ajouté au tarif`, 'ti-check'); tarifRecharger(); }
     catch (e) { $('ta-a-msg').innerHTML = `<span style="color:var(--danger)">${e_(e.message)}</span>`; b.disabled = false; }
+  };
+}
+function tarifRenommer(type, nom, info, cats){
+  info = info || {};
+  const acc = type !== 'categorie';
+  showModal(`<div class="modal-header"><i class="ti ti-pencil" style="color:var(--accent)"></i><h2>${acc ? 'Modifier l’accessoire' : 'Renommer la catégorie'}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">
+      <div class="form-group"><label class="form-label">${acc ? 'Nom de l’accessoire' : 'Nom de la catégorie'}</label><input class="form-input" id="ta-r-nom" value="${e_(nom)}" ${acc ? '' : 'list="ta-r-cats"'}>
+        ${acc ? '' : `<datalist id="ta-r-cats">${(cats || []).filter(c => c !== nom).map(c => `<option value="${e_(c)}">`).join('')}</datalist>`}</div>
+      ${acc ? `<div class="form-group"><label class="form-label">Description (une ligne par point)</label><textarea class="form-input" id="ta-r-desc" rows="4">${e_((info.description || []).join('\n'))}</textarea></div>
+        <div class="form-group"><label class="form-label">Rubrique</label><select class="form-input" id="ta-r-grp"><option ${info.groupe !== 'Gamme Ease' ? 'selected' : ''}>Accessoires</option><option ${info.groupe === 'Gamme Ease' ? 'selected' : ''}>Gamme Ease</option></select></div>`
+        : `<div style="font-size:12.5px;color:var(--text3)">Toutes les pièces de « ${e_(nom)} » passent dans la catégorie indiquée. Si elle existe déjà, les deux catégories sont fusionnées.</div>`}
+      <div id="ta-r-msg" style="min-height:16px;font-size:13px;margin-top:6px"></div></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="ta-r-go"><i class="ti ti-check"></i> Enregistrer</button></div>`);
+  $('ta-r-go').onclick = async () => {
+    const nouveau = ($('ta-r-nom').value || '').trim();
+    const body = { type: acc ? 'accessoire' : 'categorie', ancien: nom, nouveau };
+    if (acc) { body.description = ($('ta-r-desc').value || '').split('\n'); body.groupe = $('ta-r-grp').value; }
+    const b = $('ta-r-go'); b.disabled = true;
+    try { await API.post('/tarif/renommer', body); closeModal(); _toast('Modifications enregistrées', 'ti-check'); tarifRecharger(); }
+    catch (e) { $('ta-r-msg').innerHTML = `<span style="color:var(--danger)">${e_(e.message)}</span>`; b.disabled = false; }
   };
 }
 async function tarifSupprimerArticle(type, ref, des){
