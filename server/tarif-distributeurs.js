@@ -99,6 +99,12 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       if (!d.fdm) { const f = initial(); if (f && f.fdm) d.fdm = f.fdm; }
       if (!d.cgv_sections) { const f = initial(); if (f && f.cgv_sections) { d.cgv_sections = f.cgv_sections; d.cgv_pied = f.cgv_pied; } }
       { const ph = photosAcc(); (d.accessoires || []).forEach(x => { const k = ph[x.nom] ? x.nom : Object.keys(ph).find(n => String(x.nom || '').startsWith(n)); if (k) x.photo = ph[k]; }); }
+      // Mention de validité reformulée (aussi pour le tarif déjà en base)
+      if (/^Tarifs non contractuels, en vigueur au (\d{2})\/(\d{2})\/(\d{4})/.test(d.validite || '')) {
+        const [, j, mo, a] = /(\d{2})\/(\d{2})\/(\d{4})/.exec(d.validite);
+        const mois = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][+mo - 1];
+        d.validite = `Tarifs en vigueur au ${+j === 1 ? '1er' : +j} ${mois} ${a}, communiqués à titre indicatif et susceptibles d’évoluer. Photos non contractuelles.`;
+      }
       d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note;
       if (modeleH() && !(d.modeles || []).some(m => m.code === 'H')) {
         const i = (d.modeles || []).findIndex(m => m.code === 'X');

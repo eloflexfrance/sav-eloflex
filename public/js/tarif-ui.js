@@ -161,20 +161,23 @@ function render(root, D, hooks){
     const tSel = S.tailles[m.code] && tailles.includes(S.tailles[m.code]) ? S.tailles[m.code] : (tailles[0] || null);
     const fdm = (D.fdm || {})[m.code] || {};
     const op = (S.opts = S.opts || {})[m.code] = S.opts[m.code] || {};
-    if (op.ceint === undefined) op.ceint = true;          // ceinture : de série, cochée par défaut
-    if (op.pant === undefined) op.pant = 'droit';         // support manette ou pantographe : droit par défaut
+    if (op.ceint === undefined) op.ceint = true;          // équipement de série : ceinture cochée par défaut
+    if (op.supp === undefined) op.supp = 'droit';         // équipement de série : support de manette droit par défaut
     const serie = !!fdm.equip_serie;
-    const vKitA = varPour(/^kit a\b/i, m.code), vEcl = varPour(/direction et feux/i, m.code);
-    const choixSerie = serie ? [op.ceint ? 'ceinture' : '', op.pant ? `support manette ou pantographe ${op.pant}` : '', op.ecl ? 'kit éclairage' : '', op.prot ? 'protège-vêtements' : ''] : [];
+    const vKitA = varPour(/^kit a\b/i, m.code);
+    const vPant = cote => { for (const a of (D.accessoires || [])) { if (!/^pantographe/i.test(a.nom)) continue;
+      const v = (a.variantes || []).find(x => pourModele(x.modeles, m.code) && new RegExp(cote, 'i').test(x.modeles)); if (v) return { a, v }; } return null; };
+    const choixSerie = serie ? [op.ceint ? 'ceinture' : '', op.supp ? `support de manette ${op.supp}` : '', op.pant ? `pantographe ${op.pant}` : '', op.prot ? 'protège-vêtements' : ''] : [];
     const choix = [tSel ? `assise ${tSel} cm` : ''].concat(choixSerie).filter(Boolean).join(', ');
-    // Lignes de devis : fauteuil + accessoires payants. Sur le modèle de base (sans LPPR), le kit éclairage et le
-    // protège-vêtements sont facturés comme accessoires ; ils sont inclus dans la Nouvelle nomenclature CPAM (-E/-O/-W/-A).
-    // Le kit A est inclus dans la configuration « + kit A », ajouté comme accessoire payant sinon.
+    // Lignes de devis : fauteuil + accessoires payants.
+    // Équipements « nouvelle nomenclature » (pantographe, protège-vêtements) : inclus dans les configurations LPPR (-E/-O/-W/-A),
+    // facturés comme accessoires sur le modèle de base (sans LPPR). Kit A (accessoire complémentaire, LPP 9948893) :
+    // inclus dans la configuration « + kit A », ajouté comme accessoire payant sur les autres lignes.
     const supplements = c => {
       const out = [], base = !c.lppr, avecA = /-A$/i.test(String(c.ref || ''));
-      if (serie && base && op.ecl) out.push(vEcl ? { ref: vEcl.v.ref, designation: `Kit éclairage (${vEcl.a.nom}) — ${m.nom}`, pu: vEcl.v.prix_ht, modele: m.nom } : { ref: '', designation: `Kit éclairage — ${m.nom}`, pu: null, modele: m.nom });
+      if (serie && base && op.pant) { const vp = vPant(op.pant); out.push(vp ? { ref: vp.v.ref, designation: `Pantographe ${op.pant} — ${m.nom}`, pu: vp.v.prix_ht, modele: m.nom } : { ref: '', designation: `Pantographe ${op.pant} — ${m.nom}`, pu: null, modele: m.nom }); }
       if (serie && base && op.prot) out.push({ ref: '', designation: `Protège-vêtements — ${m.nom}`, pu: null, modele: m.nom });
-      if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `${vKitA.a.nom} — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
+      if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `Commande tierce personne (kit A) — LPP 9948893 — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
       return out;
     };
     const lignesDevis = c => [{ ref: c.ref, designation: c.designation + (choix ? ' — ' + choix : ''), pu: c.prix_ht, modele: m.nom }].concat(supplements(c));
@@ -194,16 +197,21 @@ function render(root, D, hooks){
       </div>
       <div class="tf-sub">
           ${(() => { const cles = specsCles(m.caracteristiques); return cles.length ? `<div class="tf-specs">${cles.map(([k, v]) => `<div><small>${e_(k)}</small><b>${e_(v)}</b></div>`).join('')}</div>` : ''; })()}
-          ${serie || vKitA ? `<div class="tf-tailles"><small>${serie ? 'Équipements de série (fiche de mesure)' : 'Options (fiche de mesure)'}</small><div class="tf-opts">
-            ${serie ? `<label class="tf-tl ${op.ceint ? 'on' : ''}" title="De série"><input type="checkbox" data-opt="ceint" data-mod="${e_(m.code)}" ${op.ceint ? 'checked' : ''}> Ceinture</label>
-            <label class="tf-tl ${op.ecl ? 'on' : ''}" title="Lumière, feux arrière, clignotants et feux de détresse"><input type="checkbox" data-opt="ecl" data-mod="${e_(m.code)}" ${op.ecl ? 'checked' : ''}> Kit éclairage</label>
+          ${serie ? `<div class="tf-tailles"><small>Équipement de série</small><div class="tf-opts">
+            <label class="tf-tl ${op.ceint ? 'on' : ''}"><input type="checkbox" data-opt="ceint" data-mod="${e_(m.code)}" ${op.ceint ? 'checked' : ''}> Ceinture</label>
+            <label class="tf-tl ${op.supp === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="supp" data-val="droit" data-mod="${e_(m.code)}" ${op.supp === 'droit' ? 'checked' : ''}> Support de manette droit</label>
+            <label class="tf-tl ${op.supp === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="supp" data-val="gauche" data-mod="${e_(m.code)}" ${op.supp === 'gauche' ? 'checked' : ''}> Support de manette gauche</label>
+          </div></div>
+          <div class="tf-tailles"><small>Équipement nouvelle nomenclature</small><div class="tf-opts">
+            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Pantographe droit</label>
+            <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Pantographe gauche</label>
             <label class="tf-tl ${op.prot ? 'on' : ''}"><input type="checkbox" data-opt="prot" data-mod="${e_(m.code)}" ${op.prot ? 'checked' : ''}> Protège-vêtements</label>
-            <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Support manette ou pantographe droit</label>
-            <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Support manette ou pantographe gauche</label>` : ''}
-            ${vKitA ? `<label class="tf-tl ${op.kita ? 'on' : ''}" title="Commande tierce personne"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Kit A (tierce personne)</label>` : ''}
           </div>
-          ${serie && (op.ecl || op.prot) ? `<div class="tf-optn">Kit éclairage / protège-vêtements : inclus dans la Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants${vEcl && op.ecl ? ` (kit éclairage ${eur(vEcl.v.prix_ht)} HT)` : ''}${op.prot ? ', protège-vêtements sur demande' : ''}.</div>` : ''}
-          ${op.kita && vKitA ? `<div class="tf-optn">Kit A : inclus dans la configuration « + kit A » ; ajouté comme accessoire payant (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes.</div>` : ''}</div>` : ''}
+          ${op.pant || op.prot ? `<div class="tf-optn">Inclus dans les configurations Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants${op.pant && vPant(op.pant) ? ` (pantographe ${eur(vPant(op.pant).v.prix_ht)} HT)` : ''}${op.prot ? ', protège-vêtements sur demande' : ''}.</div>` : ''}</div>` : ''}
+          ${vKitA ? `<div class="tf-tailles"><small>Accessoires complémentaires</small><div class="tf-opts">
+            <label class="tf-tl ${op.kita ? 'on' : ''}" title="Kit A" style="grid-column:1/-1"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Commande tierce personne (kit A) — code LPP 9948893</label>
+          </div>
+          ${op.kita ? `<div class="tf-optn">Inclus dans la configuration « + kit A » ; ajouté comme accessoire payant (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes.</div>` : ''}</div>` : ''}
       </div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
         <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}
@@ -304,7 +312,7 @@ function render(root, D, hooks){
   root.querySelectorAll('[data-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate(ecl[b.dataset.ecl] || [], b.dataset.tt, S.modele)));
   root.querySelectorAll('[data-mod-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate([{ modele_id: +b.dataset.modEcl, modele: b.dataset.tt }], b.dataset.tt, '')));
   root.querySelectorAll('input[data-opt]').forEach(b => b.addEventListener('change', () => { const o = S.opts[b.dataset.mod] = S.opts[b.dataset.mod] || {};
-    if (b.dataset.opt === 'pant') o.pant = b.checked ? b.dataset.val : null; else o[b.dataset.opt] = b.checked; render(root, D, hooks); }));
+    if (b.dataset.val) o[b.dataset.opt] = b.checked ? b.dataset.val : null; else o[b.dataset.opt] = b.checked; render(root, D, hooks); }));
   root.querySelectorAll('[data-acc-mod]').forEach(b => b.addEventListener('click', () => { S.modele = b.dataset.accMod; S.onglet = 'accessoires'; render(root, D, hooks); root.scrollIntoView({ block: 'start' }); }));
   root.querySelectorAll('input[data-taille]').forEach(b => b.addEventListener('change', () => { S.tailles[b.dataset.mod] = +b.dataset.taille; render(root, D, hooks); }));   // une seule taille cochée à la fois
   const be = root.querySelector('#tf-edit'); if (be) be.addEventListener('click', () => { S.edit = !S.edit; render(root, D, hooks); });
