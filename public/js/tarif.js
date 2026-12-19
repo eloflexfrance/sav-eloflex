@@ -44,6 +44,7 @@ async function renderTarif(ttl, c, a){
     ajouterArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ctx) => tarifFormArticle(type, ctx) : null,
     renommer: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, nom, info, cats) => tarifRenommer(type, nom, info, cats) : null,
     ordonner: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? body => API.post('/tarif/ordre', body).catch(e => { _toast(e.message, 'ti-alert-circle', 'var(--danger)'); tarifRecharger(); }) : null,
+    editerConditions: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? D => tarifConditions(D) : null,
     supprimerArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ref, des) => tarifSupprimerArticle(type, ref, des) : null,
     apresRendu: () => { TF.etat = zone._tf; },
   });
@@ -143,6 +144,48 @@ function tarifRenommer(type, nom, info, cats){
     const b = $('ta-r-go'); b.disabled = true;
     try { await API.post('/tarif/renommer', body); closeModal(); _toast('Modifications enregistrées', 'ti-check'); tarifRecharger(); }
     catch (e) { $('ta-r-msg').innerHTML = `<span style="color:var(--danger)">${e_(e.message)}</span>`; b.disabled = false; }
+  };
+}
+// Conditions : CGV saisies en texte simple — « ## Titre » pour une section, « - » pour une puce, sinon un paragraphe
+function cgvVersTexte(secs){
+  return (secs || []).map(sec => ['## ' + (sec.titre || '')].concat((sec.p || []).map(x => typeof x === 'string' ? x : (x.liste || []).map(li => '- ' + li).join('\n'))).join('\n\n')).join('\n\n');
+}
+function texteVersCgv(txt){
+  const secs = []; let cur = null, liste = null;
+  String(txt || '').replace(/\r/g, '').split('\n').forEach(l => {
+    const t = l.trim();
+    if (/^##\s*/.test(t)) { cur = { titre: t.replace(/^##\s*/, ''), p: [] }; secs.push(cur); liste = null; return; }
+    if (!t) { liste = null; return; }
+    if (!cur) { cur = { titre: '', p: [] }; secs.push(cur); }
+    if (/^[-•]\s*/.test(t)) { if (!liste) { liste = { liste: [] }; cur.p.push(liste); } liste.liste.push(t.replace(/^[-•]\s*/, '')); return; }
+    liste = null;
+    cur.p.push(t);
+  });
+  return secs;
+}
+function tarifConditions(D){
+  const ta = (id, lab, val, rows, aide) => `<div class="form-group"><label class="form-label">${lab}</label>${aide ? `<div style="font-size:12px;color:var(--text3);margin-bottom:4px">${aide}</div>` : ''}<textarea class="form-input" id="${id}" rows="${rows}">${e_(val || '')}</textarea></div>`;
+  const ip = (id, lab, val) => `<div class="form-group"><label class="form-label">${lab}</label><input class="form-input" id="${id}" value="${e_(val || '')}"></div>`;
+  showModal(`<div class="modal-header"><i class="ti ti-file-text" style="color:var(--accent)"></i><h2>Modifier les conditions</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">
+      <div style="font-weight:700;margin-bottom:6px">Informations</div>
+      ${ta('tc-ment', 'Mentions (TVA, port, délais)', D.mentions, 3)}${ta('tc-val', 'Validité', D.validite, 2)}
+      <div style="font-weight:700;margin:14px 0 6px">Offre de prêt / d’essai</div>
+      ${ip('tc-et', 'Titre', D.essai_titre)}${ip('tc-en', 'Note', D.essai_note)}${ta('tc-e', 'Conditions (une ligne par point)', (D.essai || []).join('\n'), 8)}
+      <div style="font-weight:700;margin:14px 0 6px">Conditions générales</div>
+      ${ip('tc-ct', 'Titre du bloc', D.cgv_titre || 'Conditions et garanties 2026')}
+      ${ta('tc-cgv', 'Texte des conditions', cgvVersTexte(D.cgv_sections), 16, '« ## » en début de ligne = titre de section (affiché en gras) ; « - » = puce ; une ligne vide sépare les paragraphes.')}
+      ${ta('tc-pied', 'Pied de page (une ligne par ligne)', (D.cgv_pied || []).join('\n'), 2)}${ip('tc-contact', 'Contact (bas de page)', D.contact)}
+      <div id="tc-msg" style="min-height:16px;font-size:13px"></div></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="tc-go"><i class="ti ti-check"></i> Enregistrer</button></div>`);
+  const m = document.querySelector('#modal-area .modal'); if (m) m.style.maxWidth = '860px';
+  $('tc-go').onclick = async () => {
+    const v = id => ($(id) || {}).value || '';
+    const body = { mentions: v('tc-ment'), validite: v('tc-val'), essai_titre: v('tc-et'), essai_note: v('tc-en'), essai: v('tc-e').split('\n'),
+      cgv_titre: v('tc-ct'), cgv_sections: texteVersCgv(v('tc-cgv')), cgv_pied: v('tc-pied').split('\n'), contact: v('tc-contact') };
+    const b = $('tc-go'); b.disabled = true;
+    try { await API.post('/tarif/conditions', body); closeModal(); _toast('Conditions enregistrées', 'ti-check'); tarifRecharger(); }
+    catch (e) { $('tc-msg').innerHTML = `<span style="color:var(--danger)">${e_(e.message)}</span>`; b.disabled = false; }
   };
 }
 async function tarifSupprimerArticle(type, ref, des){

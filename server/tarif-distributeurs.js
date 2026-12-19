@@ -107,7 +107,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         const mois = ['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][+mo - 1];
         d.validite = `Tarifs en vigueur au ${+j === 1 ? '1er' : +j} ${mois} ${a}, communiqués à titre indicatif et susceptibles d’évoluer. Photos non contractuelles.`;
       }
-      d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note;
+      if (!d.essai_perso) { d.essai = OFFRE_PRET.lignes; d.essai_titre = OFFRE_PRET.titre; d.essai_note = OFFRE_PRET.note; }   // sauf si modifiée depuis la page
       if (modeleH() && !(d.modeles || []).some(m => m.code === 'H')) {
         const i = (d.modeles || []).findIndex(m => m.code === 'X');
         d.modeles.splice(i >= 0 ? i + 1 : d.modeles.length, 0, JSON.parse(JSON.stringify(modeleH())));
@@ -432,6 +432,30 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
         d.pieces = trier(d.pieces || [], p => norm(p.ref), ordre.map(o => norm(o && o.ref)));
         (d.pieces || []).forEach(p => { const c = cat.get(norm(p.ref)); if (c) p.categorie = String(c).slice(0, 60); });
       } else return res.status(400).json({ error: 'Type inconnu' });
+      await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  // Modification des conditions (informations, offre de prêt / d'essai, CGV, pied de page)
+  router.post('/tarif/conditions', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const b = req.body || {};
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      const tx = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+      const lignes = (v, n, m) => (Array.isArray(v) ? v : []).map(x => tx(x, m)).filter(Boolean).slice(0, n);
+      d.mentions = tx(b.mentions, 1500); d.validite = tx(b.validite, 600); d.contact = tx(b.contact, 400);
+      d.essai_titre = tx(b.essai_titre, 200); d.essai_note = tx(b.essai_note, 400); d.essai = lignes(b.essai, 40, 1200); d.essai_perso = true;
+      d.cgv_titre = tx(b.cgv_titre, 120);
+      d.cgv_sections = (Array.isArray(b.cgv_sections) ? b.cgv_sections : []).slice(0, 40).map(sec => ({ titre: tx(sec && sec.titre, 160),
+        p: (Array.isArray(sec && sec.p) ? sec.p : []).slice(0, 60).map(x => typeof x === 'string' ? tx(x, 3000) : { liste: lignes(x && x.liste, 40, 600) }).filter(x => typeof x === 'string' ? x : x.liste.length) }))
+        .filter(sec => sec.titre || sec.p.length);
+      d.cgv_pied = lignes(b.cgv_pied, 10, 400);
+      d.modifications = (d.modifications || []).concat([{ ref: '', champ: 'conditions', avant: null, apres: null, par: u.nom || u.email || null, le: new Date().toISOString() }]).slice(-500);
       await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
       res.json({ ok: true });
     } catch (e) { res.status(500).json({ error: e.message }); }

@@ -281,9 +281,9 @@ function render(root, D, hooks){
       </tbody></table></div></div>`; }).join('')}</div>` : '');
 
   // ── Conditions ──
-  const htmlCond = `<div class="tf-box"><b style="color:var(--tf-acc)">Informations</b><ul><li>${e_(D.mentions || '')}</li><li>${e_(D.validite || '')}</li></ul></div>
+  const htmlCond = (edit && hooks.editerConditions ? `<div style="margin:0 0 12px"><button class="tf-b pl" data-cond><i class="ti ti-pencil"></i>Modifier les conditions</button></div>` : '') + `<div class="tf-box"><b style="color:var(--tf-acc)">Informations</b><ul><li>${e_(D.mentions || '')}</li><li>${e_(D.validite || '')}</li></ul></div>
     ${(D.essai || []).length ? `<div class="tf-box"><b style="color:var(--tf-acc)">${e_(D.essai_titre || 'Fauteuils Eloflex France — offre d’essai')}</b> <span style="color:var(--tf-t3);font-size:12.5px">${e_(D.essai_note || '(non valable sur les accessoires)')}</span><ul>${D.essai.map(x => `<li>${e_(x)}</li>`).join('')}</ul></div>` : ''}
-    ${D.cgv || D.cgv_sections ? `<div class="tf-box"><b style="color:var(--tf-acc);font-size:15px">Conditions et garanties 2026</b><div class="tf-cgv">${(D.cgv_sections || []).length
+    ${D.cgv || D.cgv_sections ? `<div class="tf-box"><b style="color:var(--tf-acc);font-size:15px">${e_(D.cgv_titre || 'Conditions et garanties 2026')}</b><div class="tf-cgv">${(D.cgv_sections || []).length
       ? D.cgv_sections.map(sec => `<h4>${e_(sec.titre)}</h4>${(sec.p || []).map(x => typeof x === 'string' ? `<p>${e_(x)}</p>` : `<ul>${(x.liste || []).map(li => `<li>${e_(li)}</li>`).join('')}</ul>`).join('')}`).join('')
       : `<p style="white-space:pre-wrap">${e_(D.cgv)}</p>`}</div>${(D.cgv_pied || []).length ? `<div style="font-size:11.5px;color:var(--tf-t3);margin-top:10px">${D.cgv_pied.map(e_).join('<br>')}</div>` : ''}</div>` : ''}
     <div style="font-size:12.5px;color:var(--tf-t3);margin-top:12px">${e_(D.contact || '')}</div>`;
@@ -409,6 +409,7 @@ function render(root, D, hooks){
       if (b.dataset.az === 'acc') { D.accessoires.sort((a, b) => cmp(a.nom, b.nom)); fini(sauverAcc); }
       else { const C = listeCats().sort(cmp); D.pieces.sort((a, b) => C.indexOf(a.categorie) - C.indexOf(b.categorie) || cmp(a.designation, b.designation)); fini(sauverPc); } }));
   }
+  root.querySelectorAll('[data-cond]').forEach(b => b.addEventListener('click', () => hooks.editerConditions(D)));
   root.querySelectorAll('[data-suppr-art]').forEach(b => b.addEventListener('click', () => hooks.supprimerArticle(b.dataset.supprArt, b.dataset.ref, b.dataset.des)));
   root.querySelectorAll('[data-imgm]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation();
     const m = (D.modeles || []).find(x => x.code === b.dataset.imgm); if (!m) return;
