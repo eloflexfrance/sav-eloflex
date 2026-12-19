@@ -319,6 +319,64 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
+  // ── Ajout / suppression d'articles dans le tarif actif (accessoires, pièces détachées) ──
+  const prixOk = v => { if (v === '' || v == null) return null; const n = Math.round(parseFloat(String(v).replace(',', '.')) * 100) / 100; return isFinite(n) && n >= 0 ? n : null; };
+  const txt = (v, n) => String(v == null ? '' : v).trim().slice(0, n);
+  router.post('/tarif/article', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const b = req.body || {};
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      const ref = txt(b.ref, 40);
+      if (!ref) return res.status(400).json({ error: 'Référence obligatoire' });
+      const existe = r => (d.pieces || []).some(p => norm(p.ref) === norm(r)) || (d.accessoires || []).some(a => (a.variantes || []).some(v => norm(v.ref) === norm(r)));
+      if (existe(ref)) return res.status(400).json({ error: `La référence ${ref} figure déjà dans le tarif` });
+      const qui = u.nom || u.email || null, le = new Date().toISOString();
+      if (b.type === 'piece') {
+        const designation = txt(b.designation, 200), categorie = txt(b.categorie, 60);
+        if (!designation || !categorie) return res.status(400).json({ error: 'Catégorie et désignation obligatoires' });
+        (d.pieces = d.pieces || []).push({ categorie, designation, ref, prix_ht: prixOk(b.prix_ht), prix_ttc: prixOk(b.prix_ttc), ajoute: { par: qui, le } });
+      } else if (b.type === 'accessoire') {
+        const nom = txt(b.nom, 120);
+        if (!nom) return res.status(400).json({ error: 'Nom de l’accessoire obligatoire' });
+        const v = { modeles: txt(b.modeles, 80) || 'Tous', ref, prix_ht: prixOk(b.prix_ht), prix_public: prixOk(b.prix_public), lppr: txt(b.lppr, 40) || null, unite: txt(b.unite, 30) || null, ajoute: { par: qui, le } };
+        let a = (d.accessoires || []).find(x => x.nom === nom);
+        if (a) a.variantes = (a.variantes || []).concat([v]);
+        else (d.accessoires = d.accessoires || []).push({ nom, photo: null, groupe: b.groupe === 'Gamme Ease' ? 'Gamme Ease' : 'Accessoires',
+          description: String(b.description || '').split('\n').map(x => x.replace(/^[•\-\s]+/, '').trim()).filter(Boolean).slice(0, 8).map(x => x.slice(0, 160)), variantes: [v], ajoute: { par: qui, le } });
+      } else return res.status(400).json({ error: 'Type inconnu' });
+      d.modifications = (d.modifications || []).concat([{ ref, champ: 'ajout ' + b.type, avant: null, apres: null, par: qui, le }]).slice(-500);
+      await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      res.json({ ok: true });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+  router.post('/tarif/article/supprimer', async (req, res) => {
+    try {
+      await assurer(db);
+      const u = res.locals.user || {};
+      if (u.role === 'distributeur') return res.status(403).json({ error: 'Non autorisé' });
+      const b = req.body || {}, r = norm(b.ref);
+      if (!r) return res.status(400).json({ error: 'Référence manquante' });
+      const t = await db.get('SELECT id, data FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
+      if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
+      const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      let n = 0;
+      if (b.type === 'piece') { const avant = (d.pieces || []).length; d.pieces = (d.pieces || []).filter(p => norm(p.ref) !== r); n = avant - d.pieces.length; }
+      else {
+        (d.accessoires || []).forEach(a => { const avant = (a.variantes || []).length; a.variantes = (a.variantes || []).filter(v => norm(v.ref) !== r); n += avant - a.variantes.length; });
+        d.accessoires = (d.accessoires || []).filter(a => (a.variantes || []).length);
+      }
+      if (!n) return res.status(404).json({ error: 'Référence introuvable dans le tarif' });
+      d.modifications = (d.modifications || []).concat([{ ref: b.ref, champ: 'suppression ' + (b.type || ''), avant: null, apres: null, par: u.nom || u.email || null, le: new Date().toISOString() }]).slice(-500);
+      await db.run('UPDATE tarifs SET data=$2 WHERE id=$1', [t.id, JSON.stringify(d)]);
+      res.json({ ok: true, supprimes: n });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
   // ── Empreintes des fichiers HTML exportés (contrôle d'authenticité) ──
   // À l'export, le navigateur calcule l'empreinte SHA-256 du fichier et l'enregistre ici AVANT le téléchargement.
   // « Vérifier un fichier » recalcule l'empreinte d'un fichier reçu : connue = conforme, inconnue = modifié.

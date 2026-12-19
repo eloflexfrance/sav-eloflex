@@ -150,6 +150,7 @@ function render(root, D, hooks){
     return `<button class="tf-b" data-ecl="${e_(nRef(ref))}" data-tt="${e_(titre)}" title="Voir la pièce sur l’éclaté (${l.length} emplacement${l.length > 1 ? 's' : ''})"><i class="ti ti-schema"></i><span class="tf-lbl">Éclaté</span><span class="tf-mini">Éclaté</span></button>`; };
   const btnAddN = lignes => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify(lignes))}" title="Ajouter à la demande de devis${lignes.length > 1 ? ' (avec ' + (lignes.length - 1) + ' accessoire' + (lignes.length > 2 ? 's' : '') + ')' : ''}"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
   const varPour = (re, code) => { for (const a of (D.accessoires || [])) { if (!re.test(a.nom)) continue; const v = (a.variantes || []).find(x => pourModele(x.modeles, code)); if (v) return { a, v }; } return null; };
+  const btnSuppr = (type, ref, des) => edit && hooks.supprimerArticle ? `<button class="tf-b" data-suppr-art="${type}" data-ref="${e_(ref)}" data-des="${e_(des)}" title="Retirer du tarif" style="color:#b42318"><i class="ti ti-trash"></i><span class="tf-mini">✕</span></button>` : '';
   const btnAdd = (ref, des, pu, modele) => peut && hooks.ajouter ? `<button class="tf-b" data-add="${e_(JSON.stringify({ ref, designation: des, pu, modele: modele || '' }))}" title="Ajouter à la demande de devis"><i class="ti ti-file-plus"></i><span class="tf-lbl">Devis</span><span class="tf-mini">+ Devis</span></button>` : '';
 
   // ── Fauteuils ──
@@ -250,9 +251,9 @@ function render(root, D, hooks){
     <div class="tf-tw"><table class="tf-t"><thead><tr><th>Pour modèles</th><th>Réf.</th><th class="num">Tarif distr. HT</th><th class="num">Prix public TTC</th><th></th></tr></thead>
       <tbody>${a.vs.map(v => `<tr><td>${e_(v.modeles)}${v.lppr ? `<div style="font-size:11.5px;color:var(--tf-t3)">LPPR ${e_(v.lppr)}</div>` : ''}</td><td class="tf-ref">${e_(v.ref)}</td>
         ${edit ? px(v.ref, 'ht', v.prix_ht, '', 'px') : `<td class="num px">${eur(v.prix_ht)}${v.unite ? `<div style="font-size:11px;color:var(--tf-t3);font-weight:500">${e_(v.unite)}</div>` : ''}</td>`}${px(v.ref, 'pub', v.prix_public)}
-        <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}</td></tr>`).join('')}</tbody></table></div></div>`;
+        <td class="tf-act">${btnEcl(v.ref, a.nom)} ${btnAdd(v.ref, a.nom + ' — ' + v.modeles, v.prix_ht, '')}${btnSuppr('accessoire', v.ref, a.nom + ' — ' + v.modeles)}</td></tr>`).join('')}</tbody></table></div>${edit && hooks.ajouterArticle ? `<div style="padding:6px 12px 10px"><button class="tf-b" data-add-art="accessoire" data-nom="${e_(a.nom)}"><i class="ti ti-plus"></i>Ajouter une variante</button></div>` : ''}</div>`;
   const accA = accs.filter(a => a.groupe !== 'Gamme Ease'), accE = accs.filter(a => a.groupe === 'Gamme Ease');
-  const htmlAcc = (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
+  const htmlAcc = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px"><button class="tf-b pl" data-add-art="accessoire"><i class="ti ti-plus"></i>Ajouter un accessoire</button></div>` : '') + (accA.length ? `<div class="tf-grid tf-ga">${accA.map(carteAcc).join('')}</div>` : '')
     + (accE.length ? `<div class="tf-h">Gamme Ease — fait main en Suède</div><div class="tf-grid tf-ga">${accE.map(carteAcc).join('')}</div>` : '');
 
   // ── Pièces détachées ──
@@ -268,12 +269,12 @@ function render(root, D, hooks){
     return `<td class="tf-thumb"><div class="tf-vg vide"></div>${camera}</td>`;
   };
   // Une carte par catégorie, sur 2 colonnes (1 sur écran étroit), empilées sans trou
-  const htmlPieces = cats.length ? `<div class="tf-cols">${cats.map(cat => { const l = pcs.filter(p => p.categorie === cat);
+  const htmlPieces = (edit && hooks.ajouterArticle ? `<div style="margin:0 0 12px"><button class="tf-b pl" data-add-art="piece"><i class="ti ti-plus"></i>Ajouter une pièce détachée</button></div>` : '') + (cats.length ? `<div class="tf-cols">${cats.map(cat => { const l = pcs.filter(p => p.categorie === cat);
     return `<div class="tf-card tf-pc"><div class="tf-pch">${e_(cat)}<small>${l.length} article${l.length > 1 ? 's' : ''}</small></div>
       <div class="tf-tw"><table class="tf-t tf-tp"><thead><tr><th style="width:60px"></th><th>Désignation (l’unité)</th><th class="num">Tarif HT</th><th class="num">Public TTC</th><th></th></tr></thead><tbody>
       ${l.map(p => `<tr>${vignette(p)}<td><div style="font-weight:600">${e_(p.designation)}</div><div class="tf-ref" style="color:var(--tf-t3);margin-top:2px">${e_(p.ref)}</div></td>${px(p.ref, 'ht', p.prix_ht, '', 'px')}${px(p.ref, 'pub', p.prix_ttc)}
-        <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}</td></tr>`).join('')}
-      </tbody></table></div></div>`; }).join('')}</div>` : '';
+        <td class="tf-act">${btnEcl(p.ref, p.designation)} ${btnAdd(p.ref, p.designation, p.prix_ht, '')}${btnSuppr('piece', p.ref, p.designation)}</td></tr>`).join('')}
+      </tbody></table></div></div>`; }).join('')}</div>` : '');
 
   // ── Conditions ──
   const htmlCond = `<div class="tf-box"><b style="color:var(--tf-acc)">Informations</b><ul><li>${e_(D.mentions || '')}</li><li>${e_(D.validite || '')}</li></ul></div>
@@ -361,6 +362,9 @@ function render(root, D, hooks){
     lb.innerHTML = `<img src="${im.getAttribute('src')}" alt=""><div>${e_(im.dataset.zoom || '')}</div>`;
     lb.onclick = () => lb.remove(); document.body.appendChild(lb);
   });
+  root.querySelectorAll('[data-add-art]').forEach(b => b.addEventListener('click', () => hooks.ajouterArticle(b.dataset.addArt, { nom: b.dataset.nom || '',
+    categories: [...new Set((D.pieces || []).map(p => p.categorie))], noms: (D.accessoires || []).map(a => a.nom) })));
+  root.querySelectorAll('[data-suppr-art]').forEach(b => b.addEventListener('click', () => hooks.supprimerArticle(b.dataset.supprArt, b.dataset.ref, b.dataset.des)));
   root.querySelectorAll('[data-imgm]').forEach(b => b.addEventListener('click', async ev => { ev.stopPropagation();
     const m = (D.modeles || []).find(x => x.code === b.dataset.imgm); if (!m) return;
     try { const r = await hooks.choisirImage(m.ref, { cible: 'fauteuil', code: m.code, eclate_id: m.eclate ? m.eclate.id : null, titre: m.nom }); if (r) { m.photo = r; render(root, D, hooks); } } catch (_) {} }));

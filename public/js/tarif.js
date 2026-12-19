@@ -19,6 +19,7 @@ function boutonDevis(){
 function majBadge(){ const b = $('tf-pan-n'); if (!b || typeof window.eclPanierNb !== 'function') return; const n = window.eclPanierNb(); b.textContent = n; b.style.display = n ? '' : 'none'; }
 
 async function renderTarif(ttl, c, a){
+  TF.args = [ttl, c, a];
   ttl.textContent = 'Tarif distributeurs';
   a.innerHTML = `<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">${boutonDevis()}
     ${estDistrib() ? '' : `<button class="btn" onclick="tarifVerifier()" title="Contrôler qu’un fichier HTML reçu n’a pas été modifié"><i class="ti ti-fingerprint"></i> Vérifier un fichier</button><button class="btn" onclick="tarifExporter()" title="Fichier HTML autonome à envoyer ou à mettre en ligne"><i class="ti ti-file-export"></i> Exporter en HTML</button>`}
@@ -40,10 +41,53 @@ async function renderTarif(ttl, c, a){
     vignette: loc => vignetteEclate(loc),
     choisirImage: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (ref, opt) => choisirImage(ref, opt) : null,
     message: (m, err) => _toast(m, err ? 'ti-alert-circle' : 'ti-check', err ? 'var(--danger)' : undefined),
+    ajouterArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ctx) => tarifFormArticle(type, ctx) : null,
+    supprimerArticle: !estDistrib() && typeof canWrite === 'function' && (canWrite('catalogue') || canWrite('eclates')) ? (type, ref, des) => tarifSupprimerArticle(type, ref, des) : null,
     apresRendu: () => { TF.etat = zone._tf; },
   });
 }
 window.renderTarif = renderTarif;
+
+// ── Ajout / retrait d'articles (accessoires, pièces détachées) dans le tarif ──
+async function tarifRecharger(){ try { TF.data = await API.get('/tarif'); } catch (_) {} if (TF.args) renderTarif(...TF.args); }
+function tarifFormArticle(type, ctx){
+  ctx = ctx || {};
+  const ch = (id, lab, ph, extra) => `<div class="form-group"><label class="form-label">${lab}</label><input class="form-input" id="${id}" placeholder="${e_(ph || '')}" ${extra || ''}></div>`;
+  const corps = type === 'piece' ? `
+      <div class="form-group"><label class="form-label">Catégorie *</label><input class="form-input" id="ta-a-cat" list="ta-a-cats" placeholder="ex. Batteries">
+        <datalist id="ta-a-cats">${(ctx.categories || []).map(c => `<option value="${e_(c)}">`).join('')}</datalist></div>
+      ${ch('ta-a-des', 'Désignation *', 'ex. Batterie modèle L2')}
+      <div class="grid-2">${ch('ta-a-ref', 'Référence *', '73500060…')}<div></div>${ch('ta-a-ht', 'Tarif distributeur HT (€)', '', 'inputmode="decimal"')}${ch('ta-a-ttc', 'Prix public TTC (€)', '', 'inputmode="decimal"')}</div>`
+    : `
+      <div class="form-group"><label class="form-label">Accessoire *</label><input class="form-input" id="ta-a-nom" list="ta-a-noms" value="${e_(ctx.nom || '')}" placeholder="Nouvel accessoire, ou nom d’un accessoire existant pour lui ajouter une variante">
+        <datalist id="ta-a-noms">${(ctx.noms || []).map(c => `<option value="${e_(c)}">`).join('')}</datalist></div>
+      <div id="ta-a-neuf" style="${ctx.nom ? 'display:none' : ''}">
+        <div class="form-group"><label class="form-label">Description (une ligne par point)</label><textarea class="form-input" id="ta-a-desc" rows="3"></textarea></div>
+        <div class="form-group"><label class="form-label">Rubrique</label><select class="form-input" id="ta-a-grp"><option>Accessoires</option><option>Gamme Ease</option></select></div>
+      </div>
+      <div class="grid-2">${ch('ta-a-mod', 'Pour modèles', 'ex. L/F/D2/P')}${ch('ta-a-ref', 'Référence *', '73500060…')}
+        ${ch('ta-a-ht', 'Tarif distributeur HT (€)', '', 'inputmode="decimal"')}${ch('ta-a-ttc', 'Prix public TTC (€)', '', 'inputmode="decimal"')}
+        ${ch('ta-a-lppr', 'Code LPPR (facultatif)', '')}${ch('ta-a-un', 'Unité (facultatif)', 'ex. l’unité, la paire')}</div>`;
+  showModal(`<div class="modal-header"><i class="ti ti-plus" style="color:var(--accent)"></i><h2>${type === 'piece' ? 'Ajouter une pièce détachée' : ctx.nom ? 'Ajouter une variante — ' + e_(ctx.nom) : 'Ajouter un accessoire'}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body">${corps}<div style="font-size:12.5px;color:var(--text3)">L’article est ajouté au tarif en ligne (appli et espace distributeurs) et aux prochains exports HTML. La photo s’ajoute ensuite avec le bouton « Photo ».</div><div id="ta-a-msg" style="min-height:16px;font-size:13px;margin-top:6px"></div></div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="ta-a-go"><i class="ti ti-check"></i> Ajouter</button></div>`);
+  const nomI = $('ta-a-nom');
+  if (nomI) nomI.oninput = () => { const z = $('ta-a-neuf'); if (z) z.style.display = (ctx.noms || []).includes(nomI.value.trim()) ? 'none' : ''; };
+  $('ta-a-go').onclick = async () => {
+    const v = id => (($(id) || {}).value || '').trim();
+    const body = type === 'piece'
+      ? { type, categorie: v('ta-a-cat'), designation: v('ta-a-des'), ref: v('ta-a-ref'), prix_ht: v('ta-a-ht'), prix_ttc: v('ta-a-ttc') }
+      : { type, nom: v('ta-a-nom'), description: v('ta-a-desc'), groupe: v('ta-a-grp'), modeles: v('ta-a-mod'), ref: v('ta-a-ref'), prix_ht: v('ta-a-ht'), prix_public: v('ta-a-ttc'), lppr: v('ta-a-lppr'), unite: v('ta-a-un') };
+    const b = $('ta-a-go'); b.disabled = true;
+    try { await API.post('/tarif/article', body); closeModal(); _toast(`${body.ref} ajouté au tarif`, 'ti-check'); tarifRecharger(); }
+    catch (e) { $('ta-a-msg').innerHTML = `<span style="color:var(--danger)">${e_(e.message)}</span>`; b.disabled = false; }
+  };
+}
+async function tarifSupprimerArticle(type, ref, des){
+  if (!confirm(`Retirer « ${des} » (${ref}) du tarif ?\nL’article du catalogue n’est pas supprimé.`)) return;
+  try { await API.post('/tarif/article/supprimer', { type, ref }); _toast(`${ref} retiré du tarif`, 'ti-check'); tarifRecharger(); }
+  catch (e) { _toast(e.message, 'ti-alert-circle', 'var(--danger)'); }
+}
 
 // ── Comparaison tarif ↔ catalogue (administrateur) : choisir les références à mettre à jour ──
 const eurx = v => v == null ? '—' : (+v).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
