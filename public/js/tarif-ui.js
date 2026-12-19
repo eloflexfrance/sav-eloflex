@@ -167,8 +167,12 @@ function render(root, D, hooks){
     const vKitA = varPour(/^kit a\b/i, m.code), vEcl = varPour(/direction et feux/i, m.code);
     const vPant = cote => { for (const a of (D.accessoires || [])) { if (!/^pantographe/i.test(a.nom)) continue;
       const v = (a.variantes || []).find(x => pourModele(x.modeles, m.code) && new RegExp(cote, 'i').test(x.modeles)); if (v) return { a, v }; } return null; };
-    const choixSerie = serie ? [op.ceint ? 'ceinture' : '', op.supp ? `support de manette ${op.supp}` : '', op.pant ? `pantographe ${op.pant}` : '', op.ecl ? 'kit feux stop' : '', op.prot ? 'protège-vêtements' : ''] : [];
-    const choix = [tSel ? `assise ${tSel} cm` : ''].concat(choixSerie).filter(Boolean).join(', ');
+    // Désignation de la ligne : sur une configuration Nouvelle nomenclature (avec LPPR), le support de manette est retiré
+    // (pantographe inclus) ; sur le modèle de base, pantographe / kit feux stop / protège-vêtements partent en accessoires payants.
+    const choixL = c => { const nn = !!(c && c.lppr);
+      const ser = serie ? [op.ceint ? 'ceinture' : '', !nn && !op.pant && op.supp ? `support de manette ${op.supp}` : '',
+        nn ? (op.pant ? `pantographe ${op.pant}` : '') : '', nn && op.ecl ? 'kit feux stop' : '', nn && op.prot ? 'protège-vêtements' : ''] : [];
+      return [tSel ? `assise ${tSel} cm` : ''].concat(ser).filter(Boolean).join(', '); };
     // Lignes de devis : fauteuil + accessoires payants.
     // Équipements « nouvelle nomenclature » (pantographe, protège-vêtements) : inclus dans les configurations LPPR (-E/-O/-W/-A),
     // facturés comme accessoires sur le modèle de base (sans LPPR). Kit A (accessoire complémentaire, LPP 9948893) :
@@ -181,7 +185,7 @@ function render(root, D, hooks){
       if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `Commande tierce personne (kit A) — LPP 9948893 — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
       return out;
     };
-    const lignesDevis = c => [{ ref: refSuede(c)[0] || c.ref, designation: c.designation + (choix ? ' — ' + choix : ''), pu: c.prix_ht, modele: m.nom }].concat(supplements(c));
+    const lignesDevis = c => [{ ref: refSuede(c)[0] || c.ref, designation: c.designation + (choixL(c) ? ' — ' + choixL(c) : ''), pu: c.prix_ht, modele: m.nom }].concat(supplements(c));
     const suppHt = c => supplements(c).reduce((t, l) => t + (+l.pu || 0), 0);
     const refSuede = c => { if (c.suede_tailles && tSel != null) { const k = Object.keys(c.suede_tailles).map(Number).find(t => t === tSel || ([43, 45].includes(t) && [43, 45].includes(tSel))); if (k != null) return [c.suede_tailles[k], k]; } return c.ref_suede ? [c.ref_suede, c.taille_suede] : [null, null]; };
     const ouvert = !!S.ouverts[m.code];
@@ -314,7 +318,10 @@ function render(root, D, hooks){
   root.querySelectorAll('[data-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate(ecl[b.dataset.ecl] || [], b.dataset.tt, S.modele)));
   root.querySelectorAll('[data-mod-ecl]').forEach(b => b.addEventListener('click', () => hooks.ouvrirEclate([{ modele_id: +b.dataset.modEcl, modele: b.dataset.tt }], b.dataset.tt, '')));
   root.querySelectorAll('input[data-opt]').forEach(b => b.addEventListener('change', () => { const o = S.opts[b.dataset.mod] = S.opts[b.dataset.mod] || {};
-    if (b.dataset.val) o[b.dataset.opt] = b.checked ? b.dataset.val : null; else o[b.dataset.opt] = b.checked; render(root, D, hooks); }));
+    if (b.dataset.val) o[b.dataset.opt] = b.checked ? b.dataset.val : null; else o[b.dataset.opt] = b.checked;
+    if (b.checked && b.dataset.opt === 'pant') o.supp = null;      // pantographe choisi : plus de support de manette
+    if (b.checked && b.dataset.opt === 'supp') o.pant = null;      // support de manette choisi : plus de pantographe
+    render(root, D, hooks); }));
   root.querySelectorAll('[data-acc-mod]').forEach(b => b.addEventListener('click', () => { S.modele = b.dataset.accMod; S.onglet = 'accessoires'; render(root, D, hooks); root.scrollIntoView({ block: 'start' }); }));
   root.querySelectorAll('input[data-taille]').forEach(b => b.addEventListener('change', () => { S.tailles[b.dataset.mod] = +b.dataset.taille; render(root, D, hooks); }));   // une seule taille cochée à la fois
   const be = root.querySelector('#tf-edit'); if (be) be.addEventListener('click', () => { S.edit = !S.edit; render(root, D, hooks); });
