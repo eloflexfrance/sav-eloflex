@@ -49,9 +49,9 @@ const nomU = u => (u && (u.nom || u.email)) || null;
 const CORRESP_SEED = [
   ["L", "7350006080067-E", null, "7350006080067-2", "Model L, new nomenclature, size 45 cm"],
   ["L", "7350006080067-O", 45, "7350006080067-2 + 7350006084225", "Model L (new nomenclature), size 45 cm + Ease One cushion, 42.5 cm"],
-  ["L", "7350006080067-O", 48, "7350006080067-3 + 7350006084683", "Model L (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
-  ["L", "7350006080067-O", 50, "7350006080067-4 + 7350006084683", "Model L (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
-  ["L", "7350006080067-O", 55, "7350006080067-5 + 7350006084690", "Model L (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
+  ["L", "7350006080067-O", 48, "7350006080067-3 + 7350006084256", "Model L (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
+  ["L", "7350006080067-O", 50, "7350006080067-4 + 7350006084256", "Model L (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
+  ["L", "7350006080067-O", 55, "7350006080067-5 + 7350006084263", "Model L (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
   ["L", "7350006080067-W", 45, "7350006080067-2 + 7350006085253", "Model L (new nomenclature) size 45 cm + Ease Wedge cushion 42.5 cm"],
   ["L", "7350006080067-W", 48, "7350006080067-3 + 7350006085819", "Model L (new nomenclature), size 48 cm + Ease Wedge cushion, 47.5 cm"],
   ["L", "7350006080067-W", 50, "7350006080067-4 + 7350006085819", "Model L (new nomenclature) size 50 cm + Ease Wedge cushion 47.5 cm"],
@@ -70,9 +70,9 @@ const CORRESP_SEED = [
   ["L", "ESSAI-L-55CM", null, "7350006080067-5", "information indicating that this is a demonstration model"],
   ["F", "7350006080685-E", null, "7350006080685-2", "Model F (new nomenclature)"],
   ["F", "7350006080685-O", 45, "7350006080685-2 + 7350006084225", "Model F (new nomenclature), size 45 cm + Ease One cushion, 42.5 cm"],
-  ["F", "7350006080685-O", 48, "7350006080685-3 + 7350006084683", "Model F (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
-  ["F", "7350006080685-O", 50, "7350006080685-4 + 7350006084683", "Model F (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
-  ["F", "7350006080685-O", 55, "7350006080685-5 + 7350006084690", "Model F (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
+  ["F", "7350006080685-O", 48, "7350006080685-3 + 7350006084256", "Model F (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
+  ["F", "7350006080685-O", 50, "7350006080685-4 + 7350006084256", "Model F (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
+  ["F", "7350006080685-O", 55, "7350006080685-5 + 7350006084263", "Model F (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
   ["F", "7350006080685-W", 45, "7350006080685-2 + 7350006085253", "Model F (new nomenclature) size 45 cm + Ease Wedge cushion 42.5 cm"],
   ["F", "7350006080685-W", 48, "7350006080685-3 + 7350006085819", "Model F (new nomenclature), size 48 cm + Ease Wedge cushion, 47.5 cm"],
   ["F", "7350006080685-W", 50, "7350006080685-4 + 7350006085819", "Model F (new nomenclature) size 50 cm + Ease Wedge cushion 47.5 cm"],
@@ -91,9 +91,9 @@ const CORRESP_SEED = [
   ["F", "ESSAI-F-55CM", null, "7350006080685-5", "information indicating that this is a demonstration model"],
   ["P", "7350006080531-E", null, "7350006080531-2", "Model P (new nomenclature)"],
   ["P", "7350006080531-O", 45, "7350006080531-2 + 7350006084225", "Model P (new nomenclature), size 45 cm + Ease One cushion, 42.5 cm"],
-  ["P", "7350006080531-O", 48, "7350006080531-3 + 7350006084683", "Model P (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
-  ["P", "7350006080531-O", 50, "7350006080531-4 + 7350006084683", "Model P (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
-  ["P", "7350006080531-O", 55, "7350006080531-5 + 7350006084690", "Model P (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
+  ["P", "7350006080531-O", 48, "7350006080531-3 + 7350006084256", "Model P (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
+  ["P", "7350006080531-O", 50, "7350006080531-4 + 7350006084256", "Model P (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
+  ["P", "7350006080531-O", 55, "7350006080531-5 + 7350006084263", "Model P (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
   ["P", "7350006080531-W", 45, "7350006080531-2 + 7350006085253", "Model P (new nomenclature) size 45 cm + Ease Wedge cushion 42.5 cm"],
   ["P", "7350006080531-W", 48, "7350006080531-3 + 7350006085819", "Model P (new nomenclature), size 48 cm + Ease Wedge cushion, 47.5 cm"],
   ["P", "7350006080531-W", 50, "7350006080531-4 + 7350006085819", "Model P (new nomenclature) size 50 cm + Ease Wedge cushion 47.5 cm"],
@@ -112,9 +112,9 @@ const CORRESP_SEED = [
   ["P", "ESSAI-P-55CM", null, "7350006080531-5", "information indicating that this is a demonstration model"],
   ["D2", "7350006080616-E", null, "7350006080616-2", "Model D2 (new nomenclature), size 45 cm"],
   ["D2", "7350006080616-O", 45, "7350006080616-2 + 7350006084225", "Model D2 (new nomenclature), size 45 cm + Ease One cushion, 42.5 cm"],
-  ["D2", "7350006080616-O", 48, "7350006080616-3 + 7350006084683", "Model D2 (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
-  ["D2", "7350006080616-O", 50, "7350006080616-4 + 7350006084683", "Model D2 (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
-  ["D2", "7350006080616-O", 55, "7350006080616-5 + 7350006084690", "Model D2 (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
+  ["D2", "7350006080616-O", 48, "7350006080616-3 + 7350006084256", "Model D2 (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
+  ["D2", "7350006080616-O", 50, "7350006080616-4 + 7350006084256", "Model D2 (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
+  ["D2", "7350006080616-O", 55, "7350006080616-5 + 7350006084263", "Model D2 (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
   ["D2", "7350006080616-W", 45, "7350006080616-2 + 7350006085253", "Model D2 (new nomenclature) size 45 cm + Ease Wedge cushion 42.5 cm"],
   ["D2", "7350006080616-W", 48, "7350006080616-3 + 7350006085819", "Model D2 (new nomenclature), size 48 cm + Ease Wedge cushion, 47.5 cm"],
   ["D2", "7350006080616-W", 50, "7350006080616-4 + 7350006085819", "Model D2 (new nomenclature) size 50 cm + Ease Wedge cushion 47.5 cm"],
@@ -133,9 +133,9 @@ const CORRESP_SEED = [
   ["D2", "ESSAI-D2-55CM", null, "7350006080616-5", "information indicating that this is a demonstration model"],
   ["R", "7350006086007-E", null, "7350006086007-2", "Model R (new nomenclature), size 43 cm"],
   ["R", "7350006086007-O", 43, "7350006086007-2 + 7350006084225", "Model R (new nomenclature), size 43 cm + Ease One cushion, 42.5 cm"],
-  ["R", "7350006086007-O", 48, "7350006086007-3 + 7350006084683", "Model R (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
-  ["R", "7350006086007-O", 50, "7350006086007-4 + 7350006084683", "Model R (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
-  ["R", "7350006086007-O", 55, "7350006086007-5 + 7350006084690", "Model R (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
+  ["R", "7350006086007-O", 48, "7350006086007-3 + 7350006084256", "Model R (new nomenclature), size 48 cm + Ease One cushion, 47.5 cm"],
+  ["R", "7350006086007-O", 50, "7350006086007-4 + 7350006084256", "Model R (new nomenclature), size 50 cm + Ease One cushion, 47.5 cm"],
+  ["R", "7350006086007-O", 55, "7350006086007-5 + 7350006084263", "Model R (new nomenclature), size 55 cm + Ease One cushion, 52.5 cm"],
   ["R", "7350006086007-W", 45, "7350006086007-2 + 7350006085253", "Model R (new nomenclature) size 45 cm + Ease Wedge cushion 42.5 cm"],
   ["R", "7350006086007-W", 48, "7350006086007-3 + 7350006085819", "Model R (new nomenclature), size 48 cm + Ease Wedge cushion, 47.5 cm"],
   ["R", "7350006086007-W", 50, "7350006086007-4 + 7350006085819", "Model R (new nomenclature) size 50 cm + Ease Wedge cushion 47.5 cm"],
@@ -168,6 +168,15 @@ async function assurerCorresp(db) {
       await db.run(`INSERT INTO suede_correspondances (modele, ref_pennylane, taille, refs_suede, commentaire, ordre, maj_par)
         VALUES ($1,$2,$3,$4,$5,$6,'import tableau 27/11/2026')`, [modele, ref, taille, refs, com, (i += 10)]);
     await setParam(db, 'suede_corresp_init', new Date().toISOString());
+  }
+  // Correction (19/12/2026) : sur les lignes « + PAP Ease One » (-O), 7350006084683 / 7350006084690 sont les housses
+  // d'incontinence 47,5 / 52,5 cm ; les coussins Ease One correspondants sont 7350006084256 / 7350006084263.
+  const fix = await db.get(`SELECT valeur FROM parametres WHERE cle='suede_corresp_fix_easeone'`).catch(() => null);
+  if (!fix) {
+    await db.run(`UPDATE suede_correspondances SET refs_suede = replace(replace(refs_suede, '7350006084683', '7350006084256'), '7350006084690', '7350006084263'),
+        maj_par = 'correction coussins Ease One', maj_le = NOW()
+      WHERE UPPER(ref_pennylane) LIKE '%-O%' AND (refs_suede LIKE '%7350006084683%' OR refs_suede LIKE '%7350006084690%')`);
+    await setParam(db, 'suede_corresp_fix_easeone', new Date().toISOString());
   }
   _corrOk = true;
 }
@@ -692,3 +701,4 @@ module.exports = function monterPO(router, { db, adminOrOp, envoyerEmailPret, SI
 };
 module.exports.estValidateur = estValidateur;
 module.exports.assurer = assurer;
+module.exports.assurerCorresp = assurerCorresp;

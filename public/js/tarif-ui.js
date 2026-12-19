@@ -167,10 +167,17 @@ function render(root, D, hooks){
     const tSel = S.tailles[m.code] && tailles.includes(S.tailles[m.code]) ? S.tailles[m.code] : (tailles[0] || null);
     const fdm = (D.fdm || {})[m.code] || {};
     const op = (S.opts = S.opts || {})[m.code] = S.opts[m.code] || {};
-    if (op.ceint === undefined) op.ceint = true;          // équipement de série : ceinture cochée par défaut
+    op.ceint = true;                                      // ceinture : de série, toujours cochée          // équipement de série : ceinture cochée par défaut
     if (op.supp === undefined) op.supp = 'droit';         // équipement de série : support de manette droit par défaut
     const serie = !!fdm.equip_serie;
     const vKitA = varPour(/^kit a\b/i, m.code), vEcl = varPour(/direction et feux/i, m.code);
+    // Coussin Ease (One / Wedge) : variante du modèle, taille la plus proche (≤) de la largeur d'assise choisie
+    const vEase = type => { const a = (D.accessoires || []).find(x => new RegExp('^ease ' + type + '\\b.*coussin', 'i').test(x.nom)); if (!a) return null;
+      const vs = (a.variantes || []).filter(v => pourModele(v.modeles, m.code)); if (!vs.length) return null;
+      const cm = v => parseFloat(((/(\d{2}(?:[.,]\d)?)\s*cm/.exec(v.modeles) || [])[1] || '0').replace(',', '.'));
+      const ok = vs.filter(v => !tSel || cm(v) <= tSel).sort((x, y) => cm(y) - cm(x));
+      return { a, v: ok[0] || vs.sort((x, y) => cm(x) - cm(y))[0] }; };
+    const vOne = vEase('one'), vWedge = vEase('wedge');
     const vPant = cote => { for (const a of (D.accessoires || [])) { if (!/^pantographe/i.test(a.nom)) continue;
       const v = (a.variantes || []).find(x => pourModele(x.modeles, m.code) && new RegExp(cote, 'i').test(x.modeles)); if (v) return { a, v }; } return null; };
     // Désignation de la ligne : sur une configuration Nouvelle nomenclature (avec LPPR), le support de manette est retiré
@@ -188,6 +195,9 @@ function render(root, D, hooks){
       if (serie && base && op.pant) { const vp = vPant(op.pant); out.push(vp ? { ref: vp.v.ref, designation: `Pantographe ${op.pant} — ${m.nom}`, pu: vp.v.prix_ht, modele: m.nom } : { ref: '', designation: `Pantographe ${op.pant} — ${m.nom}`, pu: null, modele: m.nom }); }
       if (serie && base && op.ecl) out.push(vEcl ? { ref: vEcl.v.ref, designation: `Kit feux stop (${vEcl.a.nom}) — ${m.nom}`, pu: vEcl.v.prix_ht, modele: m.nom } : { ref: '', designation: `Kit feux stop — ${m.nom}`, pu: null, modele: m.nom });
       if (serie && base && op.prot) out.push({ ref: '', designation: `Protège-vêtements — ${m.nom}`, pu: null, modele: m.nom });
+      const suf = String(c.ref || '').toUpperCase().slice(-2);
+      if (op.coussin === 'one' && vOne && suf !== '-O') out.push({ ref: vOne.v.ref, designation: `Coussin Ease One (${vOne.v.modeles}) — LPPR 9903695 — ${m.nom}`, pu: vOne.v.prix_ht, modele: m.nom });
+      if (op.coussin === 'wedge' && vWedge && suf !== '-W') out.push({ ref: vWedge.v.ref, designation: `Coussin Ease Wedge (${vWedge.v.modeles}) — LPPR 9903695 — ${m.nom}`, pu: vWedge.v.prix_ht, modele: m.nom });
       if (op.kita && !avecA && vKitA) out.push({ ref: vKitA.v.ref, designation: `Commande tierce personne (kit A) — LPP 9948893 — ${m.nom}`, pu: vKitA.v.prix_ht, modele: m.nom });
       return out;
     };
@@ -208,22 +218,22 @@ function render(root, D, hooks){
       </div>
       <div class="tf-sub">
           ${(() => { const cles = specsCles(m.caracteristiques); return cles.length ? `<div class="tf-specs">${cles.map(([k, v]) => `<div><small>${e_(k)}</small><b>${e_(v)}</b></div>`).join('')}</div>` : ''; })()}
-          ${serie ? `<div class="tf-tailles"><small>Équipement de série</small><div class="tf-opts">
-            <label class="tf-tl ${op.ceint ? 'on' : ''}"><input type="checkbox" data-opt="ceint" data-mod="${e_(m.code)}" ${op.ceint ? 'checked' : ''}> Ceinture</label>
+          ${serie ? `<div class="tf-tailles"><small>Équipement de série (merci d’indiquer votre choix)</small><div class="tf-opts">
+            <label class="tf-tl on" title="De série"><input type="checkbox" checked disabled> Ceinture</label>
             <label class="tf-tl ${op.supp === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="supp" data-val="droit" data-mod="${e_(m.code)}" ${op.supp === 'droit' ? 'checked' : ''}> Support de manette droit</label>
             <label class="tf-tl ${op.supp === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="supp" data-val="gauche" data-mod="${e_(m.code)}" ${op.supp === 'gauche' ? 'checked' : ''}> Support de manette gauche</label>
-          </div></div>
-          <div class="tf-tailles"><small>Équipement nouvelle nomenclature</small><div class="tf-opts">
             <label class="tf-tl ${op.pant === 'droit' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="droit" data-mod="${e_(m.code)}" ${op.pant === 'droit' ? 'checked' : ''}> Pantographe droit</label>
             <label class="tf-tl ${op.pant === 'gauche' ? 'on' : ''}"><input type="checkbox" data-opt="pant" data-val="gauche" data-mod="${e_(m.code)}" ${op.pant === 'gauche' ? 'checked' : ''}> Pantographe gauche</label>
             <label class="tf-tl ${op.ecl ? 'on' : ''}"><input type="checkbox" data-opt="ecl" data-mod="${e_(m.code)}" ${op.ecl ? 'checked' : ''}> Kit feux stop</label>
             <label class="tf-tl ${op.prot ? 'on' : ''}"><input type="checkbox" data-opt="prot" data-mod="${e_(m.code)}" ${op.prot ? 'checked' : ''}> Protège-vêtements</label>
           </div>
           ${op.pant || op.ecl || op.prot ? `<div class="tf-optn">Inclus dans les configurations Nouvelle nomenclature CPAM ; sur le <b>modèle de base</b> (sans LPPR), ajoutés au devis comme accessoires payants : ${[op.pant ? `pantographe ${vPant(op.pant) ? eur(vPant(op.pant).v.prix_ht) + ' HT' : 'sur demande'}` : '', op.ecl ? `kit feux stop ${vEcl ? eur(vEcl.v.prix_ht) + ' HT' : 'sur demande'}` : '', op.prot ? 'protège-vêtements sur demande' : ''].filter(Boolean).join(', ')}.</div>` : ''}</div>` : ''}
-          ${vKitA ? `<div class="tf-tailles"><small>Accessoires complémentaires</small><div class="tf-opts">
-            <label class="tf-tl ${op.kita ? 'on' : ''}" title="Kit A" style="grid-column:1/-1"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Commande tierce personne (kit A) — code LPP 9948893</label>
+          ${vKitA || vOne || vWedge ? `<div class="tf-tailles"><small>Options PAP</small><div class="tf-opts">
+            ${vOne ? `<label class="tf-tl ${op.coussin === 'one' ? 'on' : ''}"><input type="checkbox" data-opt="coussin" data-val="one" data-mod="${e_(m.code)}" ${op.coussin === 'one' ? 'checked' : ''}> Coussin Ease One (LPPR 9903695)</label>` : ''}
+            ${vWedge ? `<label class="tf-tl ${op.coussin === 'wedge' ? 'on' : ''}"><input type="checkbox" data-opt="coussin" data-val="wedge" data-mod="${e_(m.code)}" ${op.coussin === 'wedge' ? 'checked' : ''}> Coussin Ease Wedge (LPPR 9903695)</label>` : ''}
+            ${vKitA ? `<label class="tf-tl ${op.kita ? 'on' : ''}"><input type="checkbox" data-opt="kita" data-mod="${e_(m.code)}" ${op.kita ? 'checked' : ''}> Commande tierce personne (kit A) — LPP 9948893</label>` : ''}
           </div>
-          ${op.kita ? `<div class="tf-optn">Inclus dans la configuration « + kit A » ; ajouté comme accessoire payant (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes.</div>` : ''}</div>` : ''}
+          ${op.coussin || op.kita ? `<div class="tf-optn">${[op.coussin === 'one' && vOne ? `Coussin Ease One ${e_(vOne.v.modeles.replace(/^.*—\s*/, ''))} : inclus dans « + PAP Ease One », ajouté (${eur(vOne.v.prix_ht)} HT) sur les autres lignes` : '', op.coussin === 'wedge' && vWedge ? `Coussin Ease Wedge ${e_(vWedge.v.modeles.replace(/^.*—\s*/, ''))} : inclus dans « + PAP Ease Wedge », ajouté (${eur(vWedge.v.prix_ht)} HT) sur les autres lignes` : '', op.kita && vKitA ? `Kit A : inclus dans « + kit A », ajouté (${eur(vKitA.v.prix_ht)} HT) sur les autres lignes` : ''].filter(Boolean).join('. ')}.</div>` : ''}</div>` : ''}
       </div>
       <div class="tf-tw"><table class="tf-t"><thead><tr><th>Configuration</th><th>Réf.</th>${lpp ? '<th>LPPR</th>' : ''}<th class="num">Tarif distr. HT</th><th class="num">${lpp ? 'PLV TTC' : 'Prix public moyen TTC'}</th><th></th></tr></thead>
         <tbody>${(m.configs || []).map(c => `<tr><td>${e_(c.designation)}</td><td class="tf-ref">${(() => { const [rs, tt] = refSuede(c); return rs ? `<span class="tf-rs" title="Références à commander à la Suède">${rs.split(' + ').map(e_).join('<br>+ ')}</span>` : e_(c.ref); })()}</td>${lpp ? `<td class="lppr" style="font-size:12px;color:var(--tf-t2)">${e_(c.lppr || '—')}</td>` : ''}

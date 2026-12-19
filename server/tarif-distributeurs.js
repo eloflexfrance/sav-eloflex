@@ -122,6 +122,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       // Libellé : « équipements de série » → « Nouvelle nomenclature CPAM » (aussi pour un tarif déjà en base)
       (d.modeles || []).forEach(m => (m.configs || []).forEach(c => { c.designation = String(c.designation || '').replace(/[ée]quipements de s[ée]rie/i, 'Nouvelle nomenclature CPAM'); }));
       // Références Suède (tableau « Correspondances réf. » de Commande Suède) : taille de série (45 cm, 43 cm pour le R)
+      try { await require('./commandes-suede-po').assurerCorresp(db); } catch (_) {}   // table + corrections ponctuelles
       const corr = await db.all('SELECT ref_pennylane, taille, refs_suede, commentaire FROM suede_correspondances').catch(() => []);
       const cle = x => String(x || '').toUpperCase().replace(/\s+/g, ' ').trim();
       (d.modeles || []).forEach(m => (m.configs || []).forEach(c => {
