@@ -44,6 +44,9 @@ st.textContent = `
 .ta-tools button{width:34px;height:34px;border-radius:8px;border:1px solid #d5dde5;background:#fff;font-size:17px;cursor:pointer}
 .ta-t{width:100%;border-collapse:collapse;font-size:13px}.ta-t td,.ta-t th{padding:7px 8px;border-bottom:1px solid #edf1f4;text-align:left}
 .ta-t input{width:56px;height:30px;border:1px solid #d5dde5;border-radius:6px;padding:0 6px}
+.ta-fg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}.ta-f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#55606b;font-weight:600}
+.ta-f input{height:34px;border:1px solid #d5dde5;border-radius:8px;padding:0 9px;font:inherit;font-weight:400;color:#1d2530}.ta-f input.ta-err{border-color:#d92d20;background:#fff5f4}
+@media (max-width:560px){.ta-fg{grid-template-columns:1fr 1fr}}
 @media (max-width:820px){.ta-ecl{flex-direction:column}.ta-side{width:auto;border-left:none;border-top:1px solid #e2e8f0;height:42%}}
 `;
 document.head.appendChild(st);
@@ -72,6 +75,34 @@ function fenetre(titre, corps, big){
 function fermer(){ const o = $('ta-ov'); if (o) o.remove(); }
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') fermer(); });
 
+// Coordonnées du demandeur (+ adresse de livraison différente), gardées dans le navigateur
+const CHAMPS = [['magasin', 'Nom du magasin'], ['nom', 'Nom Prénom'], ['adresse', 'Adresse'], ['cp', 'CP'], ['ville', 'Ville'], ['tel', 'Téléphone'], ['mail', 'Mail']];
+const coordLire = () => { try { return JSON.parse(localStorage.getItem(CLE + '_coord') || '{}') || {}; } catch (_) { return window._taC || {}; } };
+const coordEcrire = c => { window._taC = c; try { localStorage.setItem(CLE + '_coord', JSON.stringify(c)); } catch (_) {} };
+function blocCoord(pre, c){
+  const f = (k, lab, type, span) => `<label class="ta-f" style="grid-column:${span || 'auto'}"><span>${lab}${pre === '' || k !== 'mail' && k !== 'tel' ? ' *' : ''}</span><input type="${type || 'text'}" data-co="${pre}${k}" value="${e_(c[pre + k] || '')}"></label>`;
+  return `<div class="ta-fg">${f('magasin', 'Nom du magasin', 'text', '1/-1')}${f('nom', 'Nom Prénom', 'text', '1/-1')}${f('adresse', 'Adresse', 'text', '1/-1')}${f('cp', 'CP', 'text')}${f('ville', 'Ville', 'text', 'span 2')}${f('tel', 'Téléphone', 'tel')}${f('mail', 'Mail', 'email', 'span 2')}</div>`;
+}
+function formCoord(){
+  const c = coordLire();
+  return `<div style="font-weight:700;font-size:14px;margin:16px 0 6px">Vos coordonnées</div>${blocCoord('', c)}
+    <label style="display:flex;gap:8px;align-items:center;margin:12px 0 6px;font-size:13.5px;font-weight:600;cursor:pointer"><input type="checkbox" data-co="diff" ${c.diff ? 'checked' : ''}> Adresse de livraison différente</label>
+    <div id="ta-livr" style="${c.diff ? '' : 'display:none'}"><div style="font-weight:700;font-size:14px;margin:4px 0 6px">Adresse de livraison</div>${blocCoord('l_', c)}</div>`;
+}
+function coordValide(){
+  const c = coordLire(); let ok = true;
+  const req = [...CHAMPS.map(([k]) => k), ...(c.diff ? ['l_magasin', 'l_nom', 'l_adresse', 'l_cp', 'l_ville'] : [])];
+  req.forEach(k => { if (!String(c[k] || '').trim()) { ok = false; const i = document.querySelector(`[data-co="${k}"]`); if (i) i.classList.add('ta-err'); } });
+  if (c.mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(c.mail)) { ok = false; const i = document.querySelector('[data-co="mail"]'); if (i) i.classList.add('ta-err'); }
+  if (!ok) { flash('Merci de compléter vos coordonnées (champs en rouge)'); const e = document.querySelector('.ta-err'); if (e) e.focus(); }
+  return ok;
+}
+function coordTexte(){
+  const c = coordLire();
+  const bloc = pre => CHAMPS.filter(([k]) => String(c[pre + k] || '').trim()).map(([k, lab]) => `${lab} : ${c[pre + k]}`).join('\n');
+  return `Coordonnées :\n${bloc('')}` + (c.diff ? `\n\nAdresse de livraison différente :\n${bloc('l_')}` : '\n\nLivraison à l’adresse ci-dessus.');
+}
+
 function panier(){
   const p = lire();
   const tot = p.reduce((s, l) => s + (l.pu != null ? l.pu * (+l.qte || 1) : 0), 0);
@@ -82,8 +113,7 @@ function panier(){
         <td><button class="ta-btn" data-del="${i}">✕</button></td></tr>`).join('')}
       <tr><td colspan="3" style="text-align:right;font-weight:700">Total HT indicatif (hors port)</td><td style="text-align:right;font-weight:700;white-space:nowrap">${eur(tot)}</td><td></td></tr></tbody></table>`
       : '<p style="color:#55606b">Aucun article pour l’instant : cliquez sur « Devis » à côté d’un fauteuil, d’un accessoire ou d’une pièce.</p>'}
-    <label style="display:block;font-weight:600;font-size:13px;margin:14px 0 4px">Distributeur, référence, adresse de livraison, informations complémentaires</label>
-    <textarea id="ta-com" rows="5" style="width:100%;border:1px solid #d5dde5;border-radius:8px;padding:8px;font:inherit">${e_((() => { try { return localStorage.getItem(CLE + '_com') || ''; } catch (_) { return ''; } })())}</textarea>
+    ${formCoord()}
     <p style="font-size:12px;color:#8a949e">Montants indicatifs, tarifs distributeur HT, hors frais de port. Eloflex vous adresse le devis définitif.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
       ${p.length ? '<button class="ta-btn" id="ta-vider" style="margin-right:auto">Vider</button>' : ''}
@@ -91,17 +121,21 @@ function panier(){
       <button class="ta-btn pr" id="ta-mail">Envoyer par e-mail à ${MAIL}</button></div></div>`);
   document.querySelectorAll('[data-q]').forEach(inp => inp.onchange = () => { const q = lire(); q[+inp.dataset.q].qte = Math.max(1, parseInt(inp.value) || 1); ecrire(q); panier(); });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const q = lire(); q.splice(+b.dataset.del, 1); ecrire(q); panier(); });
-  const com = $('ta-com'); com.oninput = () => { try { localStorage.setItem(CLE + '_com', com.value); } catch (_) {} };
+  document.querySelectorAll('[data-co]').forEach(inp => inp.addEventListener(inp.type === 'checkbox' ? 'change' : 'input', () => {
+    const c = coordLire(); c[inp.dataset.co] = inp.type === 'checkbox' ? inp.checked : inp.value; coordEcrire(c);
+    inp.classList.remove('ta-err');
+    if (inp.dataset.co === 'diff') { const z = $('ta-livr'); if (z) z.style.display = inp.checked ? '' : 'none'; }
+  }));
   // Pas de confirm() (bloqué dans certains aperçus de fichiers) : 2e clic pour confirmer
   if ($('ta-vider')) $('ta-vider').onclick = () => { const b = $('ta-vider');
     if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Confirmer : tout vider ?'; b.style.color = '#b42318'; setTimeout(() => { if (b.isConnected) { delete b.dataset.ok; b.textContent = 'Vider'; b.style.color = ''; } }, 4000); return; }
-    ecrire([]); try { localStorage.removeItem(CLE + '_com'); } catch (_) {} panier(); flash('Demande de devis vidée'); };
+    ecrire([]); panier(); flash('Demande de devis vidée'); };
   const texte = () => {
     const q = lire();
-    return `Bonjour,\n\nMerci de nous établir un devis pour :\n\n${q.map(l => `- ${l.qte} x ${l.ref ? l.ref + ' — ' : ''}${l.designation}${l.modele ? ' (' + l.modele + ')' : ''}${l.pu != null ? ' — ' + eur(l.pu) + ' HT l’unité' : ''}`).join('\n')}\n\n${com.value ? com.value + '\n\n' : ''}Tarif utilisé : ${D.titre || ''} — ${D.edition || ''}${EMPREINTE ? ' (empreinte ' + EMPREINTE + ')' : ''}\n\nCordialement`;
+    return `Bonjour,\n\nMerci de nous établir un devis pour :\n\n${q.map(l => `- ${l.qte} x ${l.ref ? l.ref + ' — ' : ''}${l.designation}${l.modele ? ' (' + l.modele + ')' : ''}${l.pu != null ? ' — ' + eur(l.pu) + ' HT l’unité' : ''}`).join('\n')}\n\n${coordTexte()}\n\nTarif utilisé : ${D.titre || ''} — ${D.edition || ''}${EMPREINTE ? ' (empreinte ' + EMPREINTE + ')' : ''}\n\nCordialement`;
   };
-  $('ta-copier').onclick = async () => { try { await navigator.clipboard.writeText(texte()); flash('Demande copiée'); } catch (_) { flash('Copie impossible'); } };
-  $('ta-mail').onclick = () => { location.href = `mailto:${MAIL}?subject=${encodeURIComponent('Demande de devis — tarif distributeurs ' + (D.edition || ''))}&body=${encodeURIComponent(texte())}`; };
+  $('ta-copier').onclick = async () => { if (!coordValide()) return; try { await navigator.clipboard.writeText(texte()); flash('Demande copiée'); } catch (_) { flash('Copie impossible'); } };
+  $('ta-mail').onclick = () => { if (!coordValide()) return; location.href = `mailto:${MAIL}?subject=${encodeURIComponent('Demande de devis — tarif distributeurs ' + (D.edition || ''))}&body=${encodeURIComponent(texte())}`; };
 }
 $('ta-devis').onclick = panier;
 
