@@ -59,7 +59,8 @@ function tarifFormArticle(type, ctx){
       ${ch('ta-a-des', 'Désignation *', 'ex. Batterie modèle L2')}
       <div class="grid-2">${ch('ta-a-ref', 'Référence *', '73500060…')}<div></div>${ch('ta-a-ht', 'Tarif distributeur HT (€)', '', 'inputmode="decimal"')}${ch('ta-a-ttc', 'Prix public TTC (€)', '', 'inputmode="decimal"')}</div>`
     : `
-      <div class="form-group"><label class="form-label">Accessoire *</label><input class="form-input" id="ta-a-nom" list="ta-a-noms" value="${e_(ctx.nom || '')}" placeholder="Nouvel accessoire, ou nom d’un accessoire existant pour lui ajouter une variante">
+      <div class="form-group"><label class="form-label">Rechercher dans le catalogue</label><input class="form-input" id="ta-a-rech" placeholder="Référence ou désignation (ex. adaptateur H, 7350006081088)" autofocus></div>
+      <div class="form-group"><label class="form-label">Accessoire *</label><input class="form-input" id="ta-a-nom" list="ta-a-noms" value="${e_(ctx.nom || '')}" ${ctx.nom ? 'readonly style="background:var(--bg)" title="Variante ajoutée à cet accessoire"' : ''} placeholder="Nouvel accessoire, ou nom d’un accessoire existant pour lui ajouter une variante">
         <datalist id="ta-a-noms">${(ctx.noms || []).map(c => `<option value="${e_(c)}">`).join('')}</datalist></div>
       <div id="ta-a-neuf" style="${ctx.nom ? 'display:none' : ''}">
         <div class="form-group"><label class="form-label">Description (une ligne par point)</label><textarea class="form-input" id="ta-a-desc" rows="3"></textarea></div>
@@ -72,7 +73,7 @@ function tarifFormArticle(type, ctx){
     <div class="modal-body">${corps}<div style="font-size:12.5px;color:var(--text3)">L’article est ajouté au tarif en ligne (appli et espace distributeurs) et aux prochains exports HTML. La photo s’ajoute ensuite avec le bouton « Photo ».</div><div id="ta-a-msg" style="min-height:16px;font-size:13px;margin-top:6px"></div></div>
     <div class="modal-footer"><button class="btn" onclick="closeModal()">Annuler</button><button class="btn primary" id="ta-a-go"><i class="ti ti-check"></i> Ajouter</button></div>`);
   // Recherche dans le catalogue pendant la saisie du nom / de la désignation ou de la référence
-  const champsRech = type === 'piece' ? ['ta-a-des', 'ta-a-ref'] : ['ta-a-nom', 'ta-a-ref'];
+  const champsRech = type === 'piece' ? ['ta-a-des', 'ta-a-ref'] : ['ta-a-rech', 'ta-a-ref'];
   let minut = null, dern = '';
   const fmt = v => v == null ? '—' : (+v).toLocaleString('fr-FR', { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + ' €';
   champsRech.forEach(id => {
@@ -98,7 +99,12 @@ function tarifFormArticle(type, ctx){
           const met = (i, v) => { const e = $(i); if (e && v != null && v !== '') e.value = String(v).replace('.', ','); };
           met('ta-a-ref', x.ref); met('ta-a-ht', x.pxht); met('ta-a-ttc', x.prix_public_ttc);
           if (type === 'piece') met('ta-a-des', x.designation);
-          else { const n = $('ta-a-nom'); if (n && (id === 'ta-a-nom' || !n.value.trim())) n.value = x.designation || n.value; const z = $('ta-a-neuf'); if (z && n) z.style.display = (ctx.noms || []).includes(n.value.trim()) ? 'none' : ''; }
+          else {
+            // Accessoire : le nom n'est rempli que pour un nouvel accessoire (jamais pour une variante d'un accessoire existant)
+            const n = $('ta-a-nom'); if (n && !n.readOnly && !n.value.trim()) n.value = x.designation || '';
+            const mo = $('ta-a-mod'), mm = /mod[eè]les?\s+([A-Z0-9][A-Z0-9\/+]*)/i.exec(x.designation || '');
+            if (mo && !mo.value.trim() && mm) mo.value = mm[1].toUpperCase();
+            const r = $('ta-a-rech'); if (r) r.value = ''; const z = $('ta-a-neuf'); if (z && n) z.style.display = (ctx.noms || []).includes(n.value.trim()) ? 'none' : ''; }
           boite.style.display = 'none';
         });
       }, 250);
