@@ -15,6 +15,7 @@ const CLE = 'eloflex_tarif_devis_' + nRef(D.edition || '');
 const MAIL = 'sav@eloflex.fr';
 const metaV = n => { const m = document.querySelector(`meta[name="${n}"]`); return m ? m.getAttribute('content') : ''; };
 const EMPREINTE = metaV('eloflex-empreinte'), EXPORT_LE = metaV('eloflex-export');
+const APP = /^https?:\/\/[\w.-]+(:\d+)?$/.test(metaV('eloflex-app') || '') ? metaV('eloflex-app') : '';
 
 // ── Styles (fenêtres, éclaté) ──
 const st = document.createElement('style');
@@ -44,6 +45,7 @@ st.textContent = `
 .ta-tools button{width:34px;height:34px;border-radius:8px;border:1px solid #d5dde5;background:#fff;font-size:17px;cursor:pointer}
 .ta-t{width:100%;border-collapse:collapse;font-size:13px}.ta-t td,.ta-t th{padding:7px 8px;border-bottom:1px solid #edf1f4;text-align:left}
 .ta-t input{width:56px;height:30px;border:1px solid #d5dde5;border-radius:6px;padding:0 6px}
+.ta-bloc{border:1px solid #e2e8f0;border-radius:12px;padding:12px 14px;margin-top:12px}.ta-bloc-pr{border-color:#1f5c8c;background:#f3f8fc}
 .ta-fg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px}.ta-f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#55606b;font-weight:600}
 .ta-f input{height:34px;border:1px solid #d5dde5;border-radius:8px;padding:0 9px;font:inherit;font-weight:400;color:#1d2530}.ta-f input.ta-err{border-color:#d92d20;background:#fff5f4}
 @media (max-width:560px){.ta-fg{grid-template-columns:1fr 1fr}}
@@ -113,12 +115,19 @@ function panier(){
         <td><button class="ta-btn" data-del="${i}">✕</button></td></tr>`).join('')}
       <tr><td colspan="3" style="text-align:right;font-weight:700">Total HT indicatif (hors port)</td><td style="text-align:right;font-weight:700;white-space:nowrap">${eur(tot)}</td><td></td></tr></tbody></table>`
       : '<p style="color:#55606b">Aucun article pour l’instant : cliquez sur « Devis » à côté d’un fauteuil, d’un accessoire ou d’une pièce.</p>'}
-    ${formCoord()}
     <p style="font-size:12px;color:#8a949e">Montants indicatifs, tarifs distributeur HT, hors frais de port. Eloflex vous adresse le devis définitif.</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
-      ${p.length ? '<button class="ta-btn" id="ta-vider" style="margin-right:auto">Vider</button>' : ''}
-      <button class="ta-btn" id="ta-copier">Copier</button>
-      <button class="ta-btn pr" id="ta-mail">Envoyer par e-mail à ${MAIL}</button></div></div>`);
+    ${p.length && APP ? `<div class="ta-bloc ta-bloc-pr"><div style="font-weight:700;font-size:14.5px">1. Commander en ligne <span style="font-weight:500;color:#55606b">(recommandé)</span></div>
+      <p style="margin:6px 0 10px;font-size:13px;color:#55606b">Votre demande s’ouvre dans votre espace distributeur Eloflex, avec vos coordonnées déjà remplies. Connectez-vous si besoin : la demande est reprise automatiquement, il ne reste qu’à l’envoyer.</p>
+      <button class="ta-btn pr" id="ta-ligne">Ouvrir ma demande dans l’espace distributeur</button></div>` : ''}
+    <div class="ta-bloc"><div style="font-weight:700;font-size:14.5px">${p.length && APP ? '2. Pas d’accès en ligne ? ' : ''}Envoyer par e-mail</div>
+      <p style="margin:6px 0 4px;font-size:13px;color:#55606b">Adresse : <b>${MAIL}</b> <button class="ta-btn" id="ta-cp-mail" style="height:26px;padding:0 8px;font-size:12px">Copier l’adresse</button></p>
+      <p style="margin:0 0 8px;font-size:12.5px;color:#8a949e">Enregistrez le PDF de votre demande, puis joignez-le à votre e-mail. Si votre messagerie ne s’ouvre pas (messagerie en ligne), copiez le texte et collez-le dans un nouveau message.</p>
+      ${formCoord()}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:12px">
+        ${p.length ? '<button class="ta-btn" id="ta-vider" style="margin-right:auto">Vider</button>' : ''}
+        <button class="ta-btn" id="ta-pdf">Enregistrer en PDF</button>
+        <button class="ta-btn" id="ta-copier">Copier le texte</button>
+        <button class="ta-btn ${APP && p.length ? '' : 'pr'}" id="ta-mail">Ouvrir ma messagerie</button></div></div></div>`);
   document.querySelectorAll('[data-q]').forEach(inp => inp.onchange = () => { const q = lire(); q[+inp.dataset.q].qte = Math.max(1, parseInt(inp.value) || 1); ecrire(q); panier(); });
   document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const q = lire(); q.splice(+b.dataset.del, 1); ecrire(q); panier(); });
   document.querySelectorAll('[data-co]').forEach(inp => inp.addEventListener(inp.type === 'checkbox' ? 'change' : 'input', () => {
@@ -135,6 +144,34 @@ function panier(){
     return `Bonjour,\n\nMerci de nous établir un devis pour :\n\n${q.map(l => `- ${l.qte} x ${l.ref ? l.ref + ' — ' : ''}${l.designation}${l.modele ? ' (' + l.modele + ')' : ''}${l.pu != null ? ' — ' + eur(l.pu) + ' HT l’unité' : ''}`).join('\n')}\n\n${coordTexte()}\n\nTarif utilisé : ${D.titre || ''} — ${D.edition || ''}${EMPREINTE ? ' (empreinte ' + EMPREINTE + ')' : ''}\n\nCordialement`;
   };
   $('ta-copier').onclick = async () => { if (!coordValide()) return; try { await navigator.clipboard.writeText(texte()); flash('Demande copiée'); } catch (_) { flash('Copie impossible'); } };
+  // 1. Commande en ligne : la demande part vers l'espace distributeur (adresse de l'appli enregistrée à l'export)
+  if ($('ta-ligne')) $('ta-ligne').onclick = () => {
+    const q = lire().slice(0, 100).map(l => ({ ref: String(l.ref || '').slice(0, 60), designation: String(l.designation || '').slice(0, 250), modele: String(l.modele || '').slice(0, 80), qte: +l.qte || 1, pu: l.pu == null ? null : +l.pu }));
+    const json = JSON.stringify({ v: 1, edition: D.edition || '', empreinte: EMPREINTE || '', lignes: q });
+    const code = btoa(unescape(encodeURIComponent(json))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    window.open(APP + '/espace#devis=' + code, '_blank', 'noopener');
+  };
+  $('ta-cp-mail').onclick = async () => { try { await navigator.clipboard.writeText(MAIL); flash('Adresse copiée'); } catch (_) { flash(MAIL); } };
+  // PDF : page de la demande mise en forme, enregistrée avec « Enregistrer au format PDF » de l'impression
+  $('ta-pdf').onclick = () => {
+    if (!coordValide()) return;
+    const q = lire(), c = coordLire(), tot = q.reduce((s, l) => s + (l.pu != null ? l.pu * (+l.qte || 1) : 0), 0);
+    const bloc = pre => CHAMPS.filter(([k]) => String(c[pre + k] || '').trim()).map(([k, lab]) => `<div><span>${lab}</span> ${e_(c[pre + k])}</div>`).join('');
+    const num = 'DDV-FIC-' + new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
+    const w = window.open('', '_blank'); if (!w) { flash('Autorisez les fenêtres pour ce fichier'); return; }
+    w.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Demande_de_devis_${num}</title><style>
+      body{font:13px/1.45 Arial,sans-serif;color:#1d2530;margin:28px}h1{font-size:20px;color:#1f5c8c;margin:0}.g{display:flex;gap:30px;margin:16px 0}.g>div{flex:1}
+      h3{font-size:13px;margin:0 0 4px;color:#1f5c8c}span{color:#8a949e}table{width:100%;border-collapse:collapse;margin-top:10px}th{background:#1f5c8c;color:#fff;text-align:left;padding:6px}
+      td{padding:6px;border-bottom:1px solid #e2e8f0}.n{text-align:right;white-space:nowrap}.p{font-size:11px;color:#8a949e;margin-top:18px}@media print{body{margin:10mm}}</style></head><body>
+      <h1>DEMANDE DE DEVIS</h1><div style="color:#55606b">Eloflex France — ${MAIL} — N° ${num} — ${new Date().toLocaleDateString('fr-FR')}</div>
+      <div class="g"><div><h3>Coordonnées</h3>${bloc('')}</div><div><h3>Livraison</h3>${c.diff ? bloc('l_') : '<div>À l’adresse ci-contre</div>'}</div></div>
+      <table><tr><th>Référence</th><th>Désignation</th><th class="n">Qté</th><th class="n">PU HT</th><th class="n">Total HT</th></tr>
+      ${q.map(l => `<tr><td>${e_(l.ref || '—')}</td><td>${e_(l.designation)}${l.modele ? `<br><span>${e_(l.modele)}</span>` : ''}</td><td class="n">${+l.qte || 1}</td><td class="n">${l.pu != null ? eur(l.pu) : 'sur devis'}</td><td class="n">${l.pu != null ? eur(l.pu * (+l.qte || 1)) : '—'}</td></tr>`).join('')}
+      <tr><td colspan="4" class="n"><b>Total HT indicatif (hors port)</b></td><td class="n"><b>${eur(tot)}</b></td></tr></table>
+      <div class="p">Tarif utilisé : ${e_(D.titre || '')} — ${e_(D.edition || '')}${EMPREINTE ? ' — empreinte ' + EMPREINTE : ''}. Document non contractuel — tarifs distributeur HT indicatifs, hors frais de port — devis définitif établi par Eloflex.</div>
+      <script>setTimeout(function(){ window.print(); }, 300);<\/script></body></html>`);
+    w.document.close();
+  };
   $('ta-mail').onclick = () => { if (!coordValide()) return; location.href = `mailto:${MAIL}?subject=${encodeURIComponent('Demande de devis — tarif distributeurs ' + (D.edition || ''))}&body=${encodeURIComponent(texte())}`; };
 }
 $('ta-devis').onclick = panier;

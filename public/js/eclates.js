@@ -1641,6 +1641,36 @@ async function bonCommandePDF(envoyer){
     if (typeof toast === 'function') toast('Erreur : ' + e.message, 'ti-alert-circle', 'var(--danger)');
   }
 }
+// Reprise d'une demande de devis venant d'un fichier tarif HTML (#devis=… dans l'adresse, ou gardée par la page de connexion)
+(function repriseDevisFichier(){
+  let code = null;
+  const m = /[#&]devis=([\w-]+)/.exec(location.hash || '');
+  if (m) { code = m[1]; try { localStorage.setItem('eloflex_devis_import', code); } catch (_) {} try { history.replaceState(null, '', location.pathname + location.search); } catch (_) {} }
+  try { code = code || localStorage.getItem('eloflex_devis_import'); } catch (_) {}
+  if (!code) return;
+  let essais = 0;
+  const t = setInterval(() => {
+    if (++essais > 120) return clearInterval(t);
+    if (typeof CURRENT_USER === 'undefined' || !CURRENT_USER || typeof window.eclPanierAjouter !== 'function') return;
+    clearInterval(t);
+    try { localStorage.removeItem('eloflex_devis_import'); } catch (_) {}
+    let d = null;
+    try { const b64 = code.replace(/-/g, '+').replace(/_/g, '/'); d = JSON.parse(decodeURIComponent(escape(atob(b64 + '==='.slice((b64.length + 3) % 4))))); } catch (_) {}
+    const lignes = d && Array.isArray(d.lignes) ? d.lignes.slice(0, 100) : [];
+    if (!lignes.length) return;
+    if (typeof window.eclPeutCommander === 'function' && !window.eclPeutCommander()) return;
+    const p = panierLire();
+    lignes.forEach(l => { const ref = String(l.ref || '').slice(0, 60), qte = Math.max(1, Math.min(999, parseInt(l.qte) || 1));
+      const cle = normRef(ref) || ('T' + Date.now() + Math.random()); const ex = p.find(x => x.cle === cle);
+      if (ex) ex.qte = (parseInt(ex.qte) || 1) + qte;
+      else p.push({ cle, ref, designation: String(l.designation || '').slice(0, 250), modele: String(l.modele || '').slice(0, 80), qte,
+        pu: l.pu == null || l.pu === '' || !isFinite(+l.pu) ? null : +l.pu, tva: 5.5 }); });
+    panierEcrire(p);
+    if (d.empreinte) { const f = E._panForm = E._panForm || {}; if (!f.com) f.com = `Demande préparée dans le fichier tarif ${d.edition || ''} (empreinte ${String(d.empreinte).slice(0, 64)}).`; }
+    if (typeof toast === 'function') toast(`${lignes.length} article(s) repris du fichier tarif`, 'ti-file-import');
+    setTimeout(() => ouvrirPanier(), 400);
+  }, 500);
+})();
 Object.assign(window, { ouvrirPanier, panierQte, panierRetirer, viderPanier, bonCommandePDF, panierForm, panierLigneLibre, panierLibre, panierPhotosAjout, panierPhotoRetirer });
 // ── Utilisé par le Tarif distributeurs : ajouter une ligne à la demande de devis, ouvrir une pièce sur l'éclaté ──
 window.eclPanierAjouter = (l) => {

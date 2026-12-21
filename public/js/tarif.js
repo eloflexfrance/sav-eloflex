@@ -383,7 +383,7 @@ async function tarifExporterGo(){
     const exporteLe = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
     const dest = (($('tf-x-dest') || {}).value || '').trim();
     const gabarit = `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="eloflex-empreinte" content="__EMPREINTE__"><meta name="eloflex-export" content="${e_(exporteLe)}">
+<meta name="eloflex-empreinte" content="__EMPREINTE__"><meta name="eloflex-export" content="${e_(exporteLe)}"><meta name="eloflex-app" content="${e_(location.origin)}">
 <title>${e_(titre)} — Eloflex</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <style>

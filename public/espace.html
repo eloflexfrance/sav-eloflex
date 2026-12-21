@@ -138,6 +138,13 @@
   </div>
 
   <script>
+    // Demande de devis transmise par un fichier tarif HTML (#devis=…) : gardée pour la reprendre après la connexion
+    (function(){ var m = /[#&]devis=([\w-]+)/.exec(location.hash || ''); if (!m) return;
+      try { localStorage.setItem('eloflex_devis_import', m[1]); } catch (e) {}
+      document.addEventListener('DOMContentLoaded', function(){ var d = document.createElement('div');
+        d.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:20;width:min(92vw,520px);box-shadow:0 4px 16px rgba(0,0,0,.08);background:#eef6ff;border:1px solid #b6d4f2;color:#1f3b57;border-radius:10px;padding:10px 14px;font:14px/1.4 system-ui,sans-serif';
+        var fr = /^fr/i.test(navigator.language || 'fr'); d.textContent = fr ? 'Votre demande de devis préparée dans le fichier tarif est prête : connectez-vous, elle s’ouvrira automatiquement.' : 'Your quote request prepared in the price list file is ready: sign in and it will open automatically.';
+        document.body.insertBefore(d, document.body.firstChild); }); })();
     const TXT = {
       fr: {
         doc: 'Eloflex — Espace distributeur', titre: 'Espace distributeur Eloflex',
