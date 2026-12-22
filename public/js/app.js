@@ -8683,6 +8683,7 @@ function renderCarte(ttl, c, a) {
     (typeof canWriteCarte==='function' && canWriteCarte() ? '<button onclick="modalPointCarte()" style="background:#2e7cf6;color:#fff;border:none;border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer"><i class="ti ti-plus"></i> '+TR("Ajouter")+'</button>' : '') +
     (typeof canWriteCarte==='function' && canWriteCarte() ? '<button onclick="ouvrirRattachements()" title="Relier les points aux fiches clients" style="background:var(--surface);border:0.5px solid var(--border);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer"><i class="ti ti-link"></i> '+TR("Rattacher")+'</button>' : '') +
     (typeof canWriteCarte==='function' && canWriteCarte() ? '<button onclick="lancerGeocodageCarte()" title="'+TR("Positionner les distributeurs dont l'adresse a été complétée")+'" style="background:var(--surface);border:0.5px solid var(--border);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer"><i class="ti ti-map-pin-search"></i> '+TR("Géocoder")+'</button>' : '') +
+    (typeof canWriteCarte==='function' && canWriteCarte() ? '<button onclick="ouvrirRecalageAdresses()" title="'+TR("Replacer les points sur leur adresse exacte (et non au centre de la commune)")+'" style="background:var(--surface);border:0.5px solid var(--border);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer"><i class="ti ti-current-location"></i> '+TR("Recaler adresses")+'</button>' : '') +
     (typeof canWriteCarte==='function' && canWriteCarte() ? '<button onclick="controleVillesCarte()" title="'+TR("Repérer les villes ne correspondant pas au code postal")+'" style="background:var(--surface);border:0.5px solid var(--border);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer"><i class="ti ti-map-check"></i> '+TR("Contrôle villes")+'</button>' : '') +
     (typeof canWriteCarte==='function' && canWriteCarte() ? '<label style="background:var(--surface);border:0.5px solid var(--border);border-radius:6px;padding:4px 10px;font-size:13px;cursor:pointer"><input type="file" accept=".kml" multiple style="display:none" onchange="importerKML(this.files)"><i class="ti ti-upload"></i> Importer KML</label>' : '') +
     '</div>';
@@ -9146,7 +9147,7 @@ function popupCarte(p) {
   var nomJs = _esc(p.nom).replace(/\'/g,"");
   var peutEcrire = typeof canWriteCarte==='function' && canWriteCarte();
   var secondaires = [];
-  if (p.nb_commandes > 0) secondaires.push('<button onclick="filtrerParDistrib(\'' + nomJs + '\')" style="' + btnSec + '"><i class="ti ti-list" style="font-size:13px"></i>' + TR("Commandes") + '</button>');
+  if (p.nb_commandes > 0) secondaires.push('<button onclick="filtrerParDistrib(\'' + (p.client_id && (p.noms_rattaches||[]).length === 1 ? _esc(p.noms_rattaches[0]).replace(/\'/g,'') : nomJs) + '\')" style="' + btnSec + '"><i class="ti ti-list" style="font-size:13px"></i>' + TR("Commandes") + '</button>');
   secondaires.push(diDockOuvert()
     ? '<button onclick="nouvelleDemandeDepuisCarte(' + (p.client_id||'null') + ',\'' + nomJs + '\',' + p.id + ')" style="' + btnSec + ';background:#E6F4EA;border-color:#9BD3AE;color:#15803d;font-weight:600"><i class="ti ti-circle-plus" style="font-size:13px"></i>' + TR("Ajouter à la demande") + '</button>'
     : '<button onclick="nouvelleDemandeDepuisCarte(' + (p.client_id||'null') + ',\'' + nomJs + '\',' + p.id + ')" style="' + btnSec + '"><i class="ti ti-message-plus" style="font-size:13px"></i>' + TR("Demande d'info") + '</button>');
@@ -9178,7 +9179,7 @@ function popupCarte(p) {
     (p.zone_chalandise ? '<div style="font-size:12px;color:#55554f;margin-bottom:5px;display:flex;gap:5px"><i class="ti ti-map-2" style="font-size:13px;color:#8a8a85"></i><span>' + TR('Couvre') + ' ' + _esc(p.zone_chalandise) + (p.rayon_km ? ' — ' + TR('rayon') + ' ' + _esc(String(p.rayon_km)) + ' km' : '') + '</span></div>' : '') +
     (p.note_interne ? '<div style="font-size:12px;color:#55554f;margin-bottom:5px;display:flex;gap:5px"><i class="ti ti-note" style="font-size:13px;color:#8a8a85"></i><span style="font-style:italic">' + _esc(p.note_interne) + '</span></div>' : '') +
     (p.lien_type === 'nom' ? ((p.noms_rattaches||[]).length ? '<details style="font-size:11.5px;color:#8a8a85;margin-bottom:5px"><summary style="cursor:pointer;list-style-position:inside">' + TR('Rapproché par nom') + ' (' + (p.noms_rattaches||[]).length + ')</summary><div style="max-height:90px;overflow:auto;margin-top:3px">' + _esc((p.noms_rattaches||[]).join(', ')) + '</div></details>' : '')
-      : p.lien_type !== 'client' ? '<div style="font-size:11.5px;color:#b45309;margin-bottom:5px"><i class="ti ti-link-off" style="font-size:12px"></i> ' + TR("Aucune commande rattachée — liez ce point à un client pour fiabiliser") + '</div>' : '') +
+      : p.lien_type !== 'client' ? '<div style="font-size:11.5px;color:#b45309;margin-bottom:5px"><i class="ti ti-link-off" style="font-size:12px"></i> ' + TR("Point non relié à une fiche client — aucune commande affichée. Reliez-le via « Rattacher ».") + '</div>' : '') +
     (!p.client_id ? '<button onclick="carteCreerFiche(' + p.id + ')" style="width:100%;background:#fff7ed;color:#9a3412;border:0.5px solid #fdba74;border-radius:6px;padding:6px 0;font-size:12.5px;cursor:pointer;margin-bottom:6px"><i class="ti ti-user-plus"></i> ' + TR("Créer la fiche distributeur (pour les demandes d'info)") + '</button>' : '') +
     // Actions : une principale, deux secondaires, pied discret
     '<div style="margin-top:8px">' +
@@ -9641,6 +9642,67 @@ async function lancerGeocodageCarte() {
   } catch (e) { setInfo('Erreur : ' + esc(e.message), '#dc2626'); }
 }
 window.lancerGeocodageCarte = lancerGeocodageCarte;
+
+// ── Recaler les points sur leur adresse exacte (Base Adresse Nationale) ──
+// Aperçu d'abord : rien n'est modifié tant qu'on ne clique pas sur « Recaler la sélection ».
+var _recalEcarts = [];
+function fermerRecalage(){ var m = document.getElementById('modal-recalage'); if (m) m.remove(); }
+window.fermerRecalage = fermerRecalage;
+async function ouvrirRecalageAdresses() {
+  fermerRecalage();
+  var div = document.createElement('div');
+  div.id = 'modal-recalage';
+  div.innerHTML =
+    '<div style="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9998;display:flex;align-items:center;justify-content:center" onclick="if(event.target===this)fermerRecalage()">' +
+      '<div style="background:#fff;border-radius:12px;width:900px;max-width:95vw;height:86vh;display:flex;flex-direction:column" onclick="event.stopPropagation()">' +
+        '<div style="padding:18px 22px 12px;border-bottom:0.5px solid var(--border)">' +
+          '<h3 style="margin:0 0 4px;font-size:17px">' + TR("Recaler les points sur leur adresse") + '</h3>' +
+          '<div style="font-size:13px;color:var(--text2)">' + TR("Chaque adresse est recherchée dans la Base Adresse Nationale. Sont listés les points situés à plus de 300 m de leur adresse (souvent placés au centre de la commune). Rien n’est modifié avant validation.") + '</div>' +
+          '<div id="recal-stats" style="font-size:13px;color:var(--text3);margin-top:8px">' + TR("Analyse des adresses en cours… (1 à 2 minutes)") + '</div>' +
+        '</div>' +
+        '<div id="recal-liste" style="flex:1;overflow:auto;padding:10px 22px"></div>' +
+        '<div style="padding:14px 22px;border-top:0.5px solid var(--border);display:flex;gap:8px;justify-content:flex-end;align-items:center">' +
+          '<label style="font-size:13px;margin-right:auto;display:flex;gap:6px;align-items:center"><input type="checkbox" id="recal-tout" checked onchange="document.querySelectorAll(\'.recal-cb\').forEach(function(c){c.checked=this.checked}.bind(this))"> ' + TR("Tout cocher") + '</label>' +
+          '<button class="btn" onclick="fermerRecalage()">' + TR("Fermer") + '</button>' +
+          '<button class="btn primary" id="recal-go" disabled onclick="appliquerRecalage(this)"><i class="ti ti-current-location"></i>' + TR("Recaler la sélection") + '</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(div);
+  try {
+    var r = await fetch('/api/admin/carte/ecarts-adresses?seuil=300').then(function(x){ return x.json(); });
+    if (r.error) throw new Error(r.error);
+    _recalEcarts = r.ecarts || [];
+    var st = document.getElementById('recal-stats');
+    if (st) st.textContent = r.analyses + ' ' + TR("adresse(s) analysée(s)") + ' · ' + _recalEcarts.length + ' ' + TR("point(s) à recaler") + ' · ' + r.introuvables + ' ' + TR("adresse(s) non reconnue(s) au numéro ou à la rue (laissées telles quelles)");
+    var liste = document.getElementById('recal-liste');
+    if (!_recalEcarts.length) { liste.innerHTML = '<div style="padding:30px;text-align:center;color:var(--text3)">' + TR("Tous les points sont bien placés.") + '</div>'; return; }
+    var fmt = function(m){ return m == null ? TR('sans position') : (m >= 1000 ? (m/1000).toFixed(1).replace('.',',') + ' km' : m + ' m'); };
+    liste.innerHTML = '<table class="table" style="font-size:12.5px"><thead><tr><th></th><th>' + TR('Point') + '</th><th>' + TR('Adresse saisie') + '</th><th>' + TR('Adresse trouvée') + '</th><th style="text-align:right">' + TR('Écart') + '</th></tr></thead><tbody>' +
+      _recalEcarts.map(function(e){
+        return '<tr><td><input type="checkbox" class="recal-cb" value="' + e.id + '" checked></td><td><b>' + _esc(e.nom) + '</b>' + (e.client_id ? '' : ' <span style="color:var(--text3)">(' + TR('sans fiche') + ')</span>') + '</td>' +
+          '<td>' + _esc([e.adresse, e.cp, e.ville].filter(Boolean).join(', ')) + '</td><td>' + _esc(e.trouve) + (e.precision === 'rue' ? ' <span style="color:#b45309">(' + TR('rue') + ')</span>' : '') + '</td>' +
+          '<td style="text-align:right;white-space:nowrap">' + fmt(e.ecart_m) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    document.getElementById('recal-go').disabled = false;
+  } catch (e) {
+    var st2 = document.getElementById('recal-stats'); if (st2) st2.innerHTML = '<span style="color:#dc2626">' + TR('Erreur : ') + _esc(e.message) + '</span>';
+  }
+}
+window.ouvrirRecalageAdresses = ouvrirRecalageAdresses;
+async function appliquerRecalage(btn) {
+  var ids = Array.prototype.map.call(document.querySelectorAll('.recal-cb:checked'), function(c){ return parseInt(c.value); });
+  if (!ids.length) return;
+  btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader"></i> ' + TR('Recalage…');
+  try {
+    var r = await fetch('/api/admin/carte/recaler-adresses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: ids }) }).then(function(x){ return x.json(); });
+    if (r.error) throw new Error(r.error);
+    fermerRecalage();
+    if (typeof toast === 'function') toast(r.recales + ' ' + TR('point(s) recalé(s)'), 'ti-current-location', 'var(--success)');
+    if (typeof rafraichirPointsCarte === 'function') rafraichirPointsCarte();
+  } catch (e) { btn.disabled = false; btn.innerHTML = TR('Recaler la sélection'); alert(TR('Erreur : ') + e.message); }
+}
+window.appliquerRecalage = appliquerRecalage;
 
 // ── Contrôle "ville ↔ code postal" : repère les villes ne correspondant pas au CP officiel ──
 async function controleVillesCarte() {

@@ -7362,12 +7362,44 @@ router.post('/catalogue/import-vf-ids', adminOnly, async (req, res) => {
 // ── CARTE DISTRIBUTEURS ──────────────────────────────────────────
 // ══════════════════════════════════════════════════════════════════
 
-// Géocodage d'un client via Nominatim (OpenStreetMap, gratuit)
+// Géocodage À L'ADRESSE (France) : Base Adresse Nationale via la Géoplateforme IGN
+// (data.geopf.fr, remplaçante d'api-adresse.data.gouv.fr, conservée en secours).
+// Renvoie null si l'adresse n'est pas reconnue au numéro ou à la rue : on ne veut
+// SURTOUT PAS d'un « centre de commune » déguisé en adresse précise (deux distributeurs
+// d'une même ville se retrouvaient au même point, loin de leur vraie adresse).
+async function geocoderAdresseFr(adresse, cp, ville) {
+  const axios = require('axios');
+  const rue = String(adresse || '').split(/\s+[—–]\s+|\n/)[0].replace(/\b(bp|cs)\s*\d+\b.*$/i, '').trim();
+  const c = String(cp || '').trim(), v = String(ville || '').trim();
+  if (!rue || !/[a-z]/i.test(rue) || (!c && !v)) return null;
+  const q = [rue, c, v].filter(Boolean).join(' ');
+  const params = { q, limit: 1 };
+  if (/^\d{5}$/.test(c)) params.postcode = c;
+  for (const url of ['https://data.geopf.fr/geocodage/search', 'https://api-adresse.data.gouv.fr/search/']) {
+    try {
+      const { data } = await axios.get(url, { params, timeout: 7000 });
+      const f = data && data.features && data.features[0];
+      if (!f) return null; // service OK mais adresse inconnue : inutile d'insister
+      const pr = f.properties || {};
+      if (!['housenumber', 'street'].includes(pr.type) || (pr.score || 0) < 0.5) return null;
+      if (/^\d{5}$/.test(c) && pr.postcode && pr.postcode.slice(0, 2) !== c.slice(0, 2)) return null; // autre département
+      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], display: pr.label || q,
+               precision: pr.type === 'housenumber' ? 'numero' : 'rue', score: pr.score };
+    } catch (_) { /* service indisponible : on tente le suivant */ }
+  }
+  return null;
+}
+
+// Géocodage d'un client : adresse précise d'abord (BAN), sinon centre de commune
 async function geocoderClient(client) {
   try {
     const axios = require('axios');
     const cp = String(client.cp || '').trim();
     const ville = String(client.ville || '').trim();
+    if (client.adresse && (!client.pays || client.pays === 'France')) {
+      const precis = await geocoderAdresseFr(client.adresse, cp, ville);
+      if (precis) return { lat: precis.lat, lng: precis.lng };
+    }
     // 1) API du gouvernement (geo.api.gouv.fr) : fiable, sans limite de débit, centre de commune.
     //    Par code postal d'abord (robuste même si la ville est mal orthographiée), puis par nom.
     if (/^\d{5}$/.test(cp)) {
@@ -7594,27 +7626,20 @@ router.get('/carte/points', requireAuth, async (req, res) => {
     const prioParClient = {};
     for (const r of prioRows) prioParClient[r.id] = r.priorite;
     // Priorité d'un point : d'abord par client_id, sinon par nom (exact puis rapprochement)
-    const prioNorm = prioRows.map(r => ({ n: normNom(r.nom), priorite: r.priorite, nom: r.nom }));
+        // Règle « binaire » (demande F. Giulj, déc. 2026) : un point est soit relié à sa fiche
+    // client (client_id), soit inconnu. Plus aucun rapprochement par nom ressemblant :
+    // « BASTIDE … LIMOGES » récupérait les commandes de toutes les agences Bastide.
     const prioritePour = (p) => {
-      if (p.client_id && prioParClient[p.client_id]) return prioParClient[p.client_id];
-      const np = normNom(p.nom);
-      const exact = prioNorm.find(r => r.n === np);
-      if (exact) return exact.priorite;
-      const flou = prioNorm.find(r => memeEntite(p.nom, r.nom));
-      return flou ? flou.priorite : null;
+      if (p.client_id) return prioParClient[p.client_id] || null;
+      return null;
     };
     // Options Privilèges / Avantage : par client_id, sinon par nom (comme la priorité)
     const optRows = await db.all(`SELECT id, nom, privileges, avantages FROM clients WHERE privileges IS TRUE OR avantages IS TRUE`);
     const optParClient = {};
     for (const r of optRows) optParClient[r.id] = r;
-    const optNorm = optRows.map(r => ({ n: normNom(r.nom), r }));
-    const optionsPour = (p) => {
+        const optionsPour = (p) => {
       let r = p.client_id ? optParClient[p.client_id] : null;
-      if (!r && !p.client_id) {
-        const np = normNom(p.nom);
-        const ex = optNorm.find(o => o.n === np) || optNorm.find(o => memeEntite(p.nom, o.r.nom));
-        r = ex ? ex.r : null;
-      }
+
       return { privileges: !!(r && r.privileges), avantages: !!(r && r.avantages) };
     };
     const stats = await db.all(`
@@ -7645,7 +7670,6 @@ router.get('/carte/points', requireAuth, async (req, res) => {
     const absRetourPour = (p) => {
       let cand = [];
       if (p.client_id) cand = absRows.filter(a => a.client_id === p.client_id);
-      if (!cand.length) cand = absRows.filter(a => a.distributeur_nom && memeEntite(p.nom, a.distributeur_nom));
       return cand.reduce((s, a) => s + (a.n || 0), 0);
     };
 
@@ -7659,7 +7683,6 @@ router.get('/carte/points', requireAuth, async (req, res) => {
     const derniereAnneePour = (p, trouves) => {
       let cand = [];
       if (p.client_id) cand = dernieres.filter(d => d.client_id === p.client_id);
-      if (!cand.length) cand = dernieres.filter(d => memeEntite(p.nom, d.distributeur_nom));
       const annees = cand.map(d => d.derniere_annee).filter(Boolean);
       return annees.length ? Math.max(...annees) : null;
     };
@@ -7667,15 +7690,10 @@ router.get('/carte/points', requireAuth, async (req, res) => {
     const enriched = points.map(p => {
       let trouves = [];
       let lien = 'aucun';
-      // 1) Lien explicite via client_id : prioritaire et sans ambiguïté
+      // Lien uniquement via la fiche client (client_id) : client connu ou non, rien entre les deux
       if (p.client_id) {
         trouves = stats.filter(s => s.client_id === p.client_id);
-        if (trouves.length) lien = 'client';
-      }
-      // 2) Sinon rapprochement par nom (accents et mots gérés)
-      if (!trouves.length) {
-        trouves = stats.filter(s => memeEntite(p.nom, s.distributeur_nom));
-        if (trouves.length) lien = 'nom';
+        lien = 'client';
       }
       return {
         ...p,
@@ -7856,6 +7874,58 @@ router.post('/admin/carte-sync-adresses', adminOnly, async (req, res) => {
 
 // Admin: géocode par lot les distributeurs hors carte (hors Particulier) sans coordonnées.
 // ?limit=N (défaut 40). À lancer plusieurs fois pour tout couvrir.
+// ── Recaler les points de la carte sur leur adresse exacte ────────────────
+// Avant déc. 2026, les adresses françaises étaient placées au centre de la commune
+// (même point pour deux distributeurs d'une ville). GET = aperçu, POST = application.
+async function ecartsAdressesCarte(seuilM) {
+  const pts = await db.all(`SELECT id, nom, adresse, cp, ville, lat, lng, client_id FROM distributeurs_carte
+                            WHERE COALESCE(pays,'France')='France' AND adresse IS NOT NULL AND adresse<>'' AND (cp IS NOT NULL OR ville IS NOT NULL)
+                            ORDER BY nom`);
+  const rad = x => x * Math.PI / 180;
+  const dist = (a, b, c, d) => { const R = 6371000, dl = rad(c - a), dg = rad(d - b);
+    const h = Math.sin(dl/2)**2 + Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(dg/2)**2; return 2*R*Math.asin(Math.sqrt(h)); };
+  const out = []; let introuvables = 0;
+  for (let i = 0; i < pts.length; i += 5) {
+    const lot = pts.slice(i, i + 5);
+    const res = await Promise.all(lot.map(p => geocoderAdresseFr(p.adresse, p.cp, p.ville).catch(() => null)));
+    lot.forEach((p, k) => {
+      const g = res[k];
+      if (!g) { introuvables++; return; }
+      const d = (p.lat == null || p.lng == null) ? null : Math.round(dist(+p.lat, +p.lng, g.lat, g.lng));
+      if (d == null || d >= seuilM) out.push({ id: p.id, nom: p.nom, adresse: p.adresse, cp: p.cp, ville: p.ville, client_id: p.client_id,
+        lat: p.lat == null ? null : +p.lat, lng: p.lng == null ? null : +p.lng, nouveau_lat: g.lat, nouveau_lng: g.lng, ecart_m: d, trouve: g.display, precision: g.precision });
+    });
+    await new Promise(r => setTimeout(r, 120)); // reste bien sous la limite de la Géoplateforme
+  }
+  return { analyses: pts.length, introuvables, ecarts: out.sort((a, b) => (b.ecart_m ?? 1e9) - (a.ecart_m ?? 1e9)) };
+}
+router.get('/admin/carte/ecarts-adresses', carteWrite, async (req, res) => {
+  try { res.json(await ecartsAdressesCarte(Math.max(50, parseInt(req.query.seuil) || 300))); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+router.post('/admin/carte/recaler-adresses', carteWrite, async (req, res) => {
+  try {
+    const ids = (Array.isArray(req.body && req.body.ids) ? req.body.ids : []).map(n => parseInt(n)).filter(Boolean);
+    if (!ids.length) return res.status(400).json({ error: 'Aucun point sélectionné' });
+    let maj = 0; const echecs = [];
+    for (const id of ids) {
+      const p = await db.get('SELECT id, adresse, cp, ville, client_id FROM distributeurs_carte WHERE id=$1', [id]);
+      if (!p) continue;
+      const g = await geocoderAdresseFr(p.adresse, p.cp, p.ville);
+      if (!g) { echecs.push(id); continue; }
+      await db.run('UPDATE distributeurs_carte SET lat=$1, lng=$2, updated_at=NOW() WHERE id=$3', [g.lat, g.lng, id]);
+      // La fiche client et ses autres points suivent (même adresse)
+      if (p.client_id) {
+        await db.run('UPDATE clients SET lat=$1, lng=$2, geocoded_at=NOW() WHERE id=$3', [g.lat, g.lng, p.client_id]);
+        await db.run('UPDATE distributeurs_carte SET lat=$1, lng=$2, updated_at=NOW() WHERE client_id=$3 AND id<>$4', [g.lat, g.lng, p.client_id, id]);
+      }
+      maj++;
+      await new Promise(r => setTimeout(r, 60));
+    }
+    res.json({ ok: true, recales: maj, echecs });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 router.post('/admin/geocoder-hors-carte', carteWrite, async (req, res) => {
   try {
     const limit = Math.min(parseInt(req.query.limit) || 40, 100);
@@ -8141,6 +8211,16 @@ async function geocoderGouvFr(requete) {
   const axios = require('axios');
   const s = String(requete || '');
   const cpM = s.match(/\b(\d{5})\b/);
+  // 0) Adresse complète (numéro + rue) : position exacte via la Base Adresse Nationale
+  if (cpM) {
+    const avant = s.slice(0, s.indexOf(cpM[1])).replace(/[\s,]+$/, '').trim();
+    const apres = s.slice(s.indexOf(cpM[1]) + 5).replace(/^[\s,]+/, '').split(',')[0].replace(/\bfrance\b/ig, '').trim();
+    if (avant) { const p = await geocoderAdresseFr(avant, cpM[1], apres); if (p) return p; }
+  } else if (s.split(',').length >= 2) {
+    const parts = s.split(',').map(x => x.trim()).filter(Boolean);
+    const p = await geocoderAdresseFr(parts[0], '', parts.slice(1).join(' ').replace(/\bfrance\b/ig, ''));
+    if (p) return p;
+  }
   // 1) Par code postal : le plus robuste (marche même si la ville est mal orthographiée).
   if (cpM) {
     try {
