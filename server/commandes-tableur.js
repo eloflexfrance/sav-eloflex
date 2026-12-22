@@ -13,13 +13,48 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
     (SELECT COUNT(*) FROM documents_signes ds WHERE ds.objet='commande' AND ds.objet_id=cmd.id)::int AS nb_confirmations, cmd.demo_rappel_date, cmd.demo_suivi_resultat, cmd.num_commande_distrib, cmd.pays, cmd.updated_at,
     c.nom AS client_nom, c.edi AS client_edi, c.tel AS client_tel, c.portable AS client_portable, c.email AS client_email,
     TRIM(CONCAT_WS(' - ', NULLIF(c.adresse,''), NULLIF(TRIM(CONCAT_WS(' ', c.cp, c.ville)),''))) AS client_adresse,
-    (SELECT COUNT(*) FROM commande_notes n WHERE n.commande_id=cmd.id)::int AS notes_count`;
+    (SELECT COUNT(*) FROM commande_notes n WHERE n.commande_id=cmd.id)::int AS notes_count, cmd.quantite,
+    (SELECT json_agg(json_build_object('d', l.designation, 'r', l.reference, 'q', l.quantite) ORDER BY l.ordre, l.id)
+       FROM commandes_lignes l WHERE l.commande_id=cmd.id) AS lignes_bdc`;
 
   const filtrePays = (res, conds, p) => {
     const userPays = (res.locals.user && res.locals.user.pays) || null;
     if (userPays) { p.push(userPays); conds.push(`(cmd.pays=$${p.length} OR cmd.pays IS NULL)`); }
   };
-  const avecStatut = r => ({ ...r, statut_calc: statutCommande(r) });
+  // ── Articles d'une commande (une ligne par fauteuil / accessoire, avec sa quantité) ──
+  // Source 1 : les lignes du bon de commande (import Pennylane / VosFactures).
+  // Source 2 (commandes saisies à la main ou reprises du fichier Excel) : les cases Modèle et Accessoire,
+  // découpées sur « + », « , », « - » et « ; » ; la quantité est lue dans « 2X … », « … x2 » ou « (x2) ».
+  let _estFauteuil = null;
+  try { _estFauteuil = require('../scripts/stock-bl-pennylane').estFauteuil; } catch (_) {}
+  const FRAIS = /frais|\bport\b|livraison|exp[ée]dition|transport|shipping|\benvoi\b|colissimo|chronopost|remise|offert/i;
+  const estChaise = (ref, des) => (_estFauteuil && _estFauteuil(ref, des)) || /^\s*(fauteuil|scooter)/i.test(des || '')
+    || /eloflex\s+mod[eè]le|^\s*mod[eè]le\s+[a-z0-9+]{1,3}\b/i.test(des || '');
+  const lireQte = (txt, defaut) => {
+    let t = String(txt || '').replace(/\s+/g, ' ').trim(), q = null, m;
+    if ((m = t.match(/^(\d{1,3})\s*[xX×*]\s*(.+)$/))) { q = +m[1]; t = m[2]; }
+    else if ((m = t.match(/^(.+?)\s*\(?\s*[xX×*]\s*(\d{1,3})\s*\)?$/))) { q = +m[2]; t = m[1]; }
+    else if ((m = t.match(/^(\d{1,3})\s+(.+)$/)) && +m[1] < 50 && !/^\d+\s*(cm|mm|pouces?|")/i.test(t)) { q = +m[1]; t = m[2]; }
+    return { designation: t.trim(), quantite: q || defaut || 1 };
+  };
+  const decouper = s => String(s || '').replace(/_x000D_/g, ' ').split(/\s+\+\s*|\s*\+\s+|\+(?=\s*\d{1,3}\s*[xX×])|\s*[,;\n]\s*|\s+[-–]\s+|\s*\/\/+\s*/).map(x => x.trim()).filter(x => x && !/^-+$/.test(x));
+  const articlesDe = r => {
+    const L = Array.isArray(r.lignes_bdc) ? r.lignes_bdc : [];
+    const out = [];
+    if (L.length) {
+      for (const l of L) {
+        const d = String(l.d || '').trim(); if (!d || FRAIS.test(d)) continue;
+        out.push({ type: estChaise(l.r, d) ? 'fauteuil' : 'accessoire', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 });
+      }
+      if (out.length) return out;
+    }
+    const mods = decouper(r.modele);
+    mods.forEach((m, i) => { const a = lireQte(m, i === 0 && mods.length === 1 ? (parseInt(r.quantite) || 1) : 1);
+      if (a.designation) out.push({ type: i === 0 ? 'fauteuil' : 'accessoire', designation: a.designation, quantite: a.quantite }); });
+    decouper(r.accessoire).forEach(x => { const a = lireQte(x, 1); if (a.designation) out.push({ type: 'accessoire', designation: a.designation, quantite: a.quantite }); });
+    return out;
+  };
+  const avecStatut = r => { const o = { ...r, statut_calc: statutCommande(r), articles: articlesDe(r) }; delete o.lignes_bdc; return o; };
 
   // Années disponibles (onglets en bas, comme les feuilles du fichier Excel)
   router.get('/commandes-tableur/annees', async (req, res) => {

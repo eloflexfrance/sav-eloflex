@@ -47,13 +47,15 @@ const COLS = [
 const NB_FIGEES = 3;   // Groupe, EDI, Distributeur restent visibles en défilant à droite
 
 let CT = { annee: new Date().getFullYear(), rows: [], vue: [], sel: { r: 0, c: 2 }, edit: null, filtres: {}, tri: null,
-           q: '', depuis: null, timer: null, annees: [], undo: [], brouillon: {}, largeurs: {}, miens: {} };
+           q: '', depuis: null, timer: null, annees: [], undo: [], brouillon: {}, largeurs: {}, miens: {},
+           articles: true, replies: new Set() };   // articles : une sous-ligne par fauteuil / accessoire
+try { CT.articles = localStorage.getItem('ct_articles') !== '0'; } catch (_) {}
 try { CT.largeurs = JSON.parse(localStorage.getItem('ct_largeurs') || '{}') || {}; } catch (_) {}
 try { const a = parseInt(localStorage.getItem('ct_annee')); if (a) CT.annee = a; } catch (_) {}
 
 const _e = s => (typeof esc === 'function') ? esc(s) : String(s == null ? '' : s);
 const _T = s => (typeof TR === 'function') ? TR(s) : s;
-const largeur = c => CT.largeurs[c.k] || c.w;
+const largeur = c => CT.largeurs[c.k] || Math.round(c.w * 1.15);   // police agrandie (15 px)
 const actif = () => STATE.view === 'commandes-tableur';
 
 // ── Valeurs affichées ──────────────────────────────────────────────
@@ -81,14 +83,14 @@ function styleCellule(r, c){
     else if (/^(impaye|impayé)$/.test(fp)) st.push('color:#d00000;font-weight:600');
   }
   if (c.k === 'edi' && r.proforma && !r.proforma_payee) st.push('color:#d00000;font-weight:700');
-  if (c.mono) st.push('font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px');
+  if (c.mono) st.push('font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13.5px');
   return st.join(';');
 }
 function htmlCellule(r, c){
   if (c.k === 'statut') {
     const s = r.statut_calc || '';
     const cls = (typeof cmdStatutClass === 'function') ? cmdStatutClass(s) : '';
-    return `<span class="badge ${cls}" style="font-size:11px">${_e(s)}</span>${(r.statut && r.statut !== 'Auto') ? ' <i class="ti ti-hand-finger" title="' + _T('Statut forcé à la main') + '" style="font-size:11px;color:var(--text3)"></i>' : ''}`;
+    return `<span class="badge ${cls}" style="font-size:12.5px">${_e(s)}</span>${(r.statut && r.statut !== 'Auto') ? ' <i class="ti ti-hand-finger" title="' + _T('Statut forcé à la main') + '" style="font-size:11px;color:var(--text3)"></i>' : ''}`;
   }
   if (c.k === 'demo_duree') {
     if (!estDemo(r)) return '';
@@ -113,6 +115,7 @@ async function renderCommandesTableur(ttl, c, a){
   ttl.textContent = _T('Test suivi commandes');
   a.innerHTML = `<span id="ct-maj" style="font-size:12px;color:var(--text3);margin-right:6px"></span>
     <button class="btn sm" onclick="ctLegende()"><i class="ti ti-palette"></i>${_T('Légende')}</button>
+    <button class="btn sm" id="ct-btn-art" onclick="ctBasculerArticles()" title="${_T('Afficher ou masquer le détail des articles (fauteuils, accessoires, quantités) sous chaque commande')}"><i class="ti ti-list-details"></i>${CT.articles ? _T('Masquer les articles') : _T('Détail des articles')}</button>
     <button class="btn sm" onclick="ctRapprocherExcel()" title="${_T('Comparer avec le fichier Excel de l’équipe et reporter ce qui manque')}"><i class="ti ti-arrows-diff"></i>${_T('Rapprocher mon Excel')}</button>
     <button class="btn sm success" onclick="API.exportExcel('commandes',{annee:${CT.annee}})"><i class="ti ti-file-spreadsheet"></i>Excel</button>
     <button class="btn sm" onclick="setView('commandes')" title="${_T('Revenir au Suivi commandes habituel')}"><i class="ti ti-list"></i>${_T('Vue classique')}</button>
@@ -131,11 +134,11 @@ async function renderCommandesTableur(ttl, c, a){
   c.innerHTML = `
     <style>
       #ct-wrap{position:relative;height:calc(100vh - 205px);min-height:320px;overflow:auto;border:1px solid var(--border);border-radius:10px;background:var(--surface,#fff)}
-      #ct-tbl{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:13px}
-      #ct-tbl th,#ct-tbl td{border-right:1px solid rgba(0,0,0,.09);border-bottom:1px solid rgba(0,0,0,.09);padding:0 6px;height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:cell;user-select:none}
-      #ct-tbl thead th{position:sticky;top:0;z-index:3;background:#f3f4f6;font-weight:700;font-size:12px;text-align:left;height:28px}
-      #ct-tbl thead tr.ct-f th{top:28px;padding:2px 3px;background:#fafafa}
-      #ct-tbl thead tr.ct-f input{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:4px;padding:2px 5px;font-size:11.5px;background:#fff}
+      #ct-tbl{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:15px}
+      #ct-tbl th,#ct-tbl td{border-right:1px solid rgba(0,0,0,.09);border-bottom:1px solid rgba(0,0,0,.09);padding:0 7px;height:32px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:cell;user-select:none}
+      #ct-tbl thead th{position:sticky;top:0;z-index:3;background:#f3f4f6;font-weight:700;font-size:13.5px;text-align:left;height:34px}
+      #ct-tbl thead tr.ct-f th{top:34px;padding:2px 3px;background:#fafafa}
+      #ct-tbl thead tr.ct-f input{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:4px;padding:3px 6px;font-size:13px;background:#fff}
       #ct-wrap{background:#fff}
       #ct-tbl .ct-fig{position:sticky;z-index:2;background:#fff}
       #ct-tbl thead th.ct-fig{z-index:4;background:#f3f4f6}
@@ -153,16 +156,28 @@ async function renderCommandesTableur(ttl, c, a){
       @keyframes ctok{0%{box-shadow:inset 0 0 0 9999px rgba(0,160,64,.35)}100%{box-shadow:inset 0 0 0 9999px rgba(0,160,64,0)}}
       #ct-tbl td.ct-err{box-shadow:inset 0 0 0 9999px rgba(220,0,0,.18)}
       #ct-tbl td.ct-ro{color:var(--text2)}
-      #ct-tbl button.ct-suppr{border:0;background:none;padding:1px 3px;margin-left:1px;font-size:12px;color:#c0c4cc;cursor:pointer;border-radius:4px;vertical-align:middle}
+      #ct-tbl button.ct-suppr{border:0;background:none;padding:1px 3px;margin-left:1px;font-size:14px;color:#c0c4cc;cursor:pointer;border-radius:4px;vertical-align:middle}
       #ct-tbl button.ct-suppr:hover{color:#fff;background:var(--danger,#dc2626)} #ct-tbl button.ct-suppr.ct-dbl{color:#d97706}
-      #ct-tbl a.ct-lien{color:#1F5C8C;text-decoration:none;font-size:12px;padding:0 1px} #ct-tbl a.ct-lien:hover{color:#217346}
+      #ct-tbl a.ct-lien{color:#1F5C8C;text-decoration:none;font-size:13.5px;padding:0 1px} #ct-tbl a.ct-lien:hover{color:#217346}
       #ct-tbl tr.ct-new td{background:rgba(33,115,70,.04);color:var(--text3);font-style:italic}
       #ct-tbl tr.ct-brouillon td{background:rgba(255,200,0,.12)}
-      #ct-tbl td input.ct-ed,#ct-tbl td select.ct-ed{width:100%;height:24px;box-sizing:border-box;border:none;outline:none;font:inherit;padding:0 2px;background:#fff;color:#111}
+      #ct-tbl td input.ct-ed,#ct-tbl td select.ct-ed{width:100%;height:30px;box-sizing:border-box;border:none;outline:none;font:inherit;padding:0 2px;background:#fff;color:#111}
       #ct-tbl .ct-res{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}
       #ct-tbl th .ct-h{display:flex;align-items:center;gap:3px;cursor:pointer}
+      #ct-tbl tr.ct-sub td{height:auto;padding:0;border-bottom:1px solid rgba(0,0,0,.05);overflow:visible;cursor:default;background:#fafbfc}
+      #ct-tbl tr.ct-sub td.ct-fig{background:#fafbfc}
+      #ct-tbl tr.ct-sub-der td{border-bottom:1px solid rgba(0,0,0,.14)}
+      #ct-tbl .ct-art{position:sticky;left:${COL0 + 6}px;display:grid;width:820px;grid-template-columns:24px 112px 480px 56px 1fr;align-items:center;gap:8px;padding:4px 0;font-size:15px}
+      #ct-tbl .ct-art .ct-type{font-size:12.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+      #ct-tbl .ct-art .ct-q{font-weight:800;font-size:15px;text-align:right}
+      #ct-tbl .ct-art .ct-ref{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;color:var(--text3)}
+      #ct-tbl .ct-art.f .ct-ico,#ct-tbl .ct-art.f .ct-type{color:#1d4ed8} #ct-tbl .ct-art.f .ct-des{font-weight:700;color:#1e3a8a}
+      #ct-tbl .ct-art.a .ct-ico,#ct-tbl .ct-art.a .ct-type{color:#6b7280}
+      #ct-tbl .ct-art.f .ct-q{color:#1d4ed8} #ct-tbl .ct-art.a .ct-q{color:#b45309}
+      #ct-tbl button.ct-tog{border:0;background:none;padding:0 2px;font-size:15px;cursor:pointer;color:#475569;vertical-align:middle;width:20px}
+      body.dark #ct-tbl tr.ct-sub td,body.dark #ct-tbl tr.ct-sub td.ct-fig{background:#20252b}
       #ct-tabs{display:flex;gap:2px;margin-top:6px;flex-wrap:wrap;align-items:center}
-      #ct-tabs button{border:1px solid var(--border);border-top:none;border-radius:0 0 6px 6px;background:#f3f4f6;padding:4px 14px;font-size:13px;cursor:pointer;color:var(--text2)}
+      #ct-tabs button{border:1px solid var(--border);border-top:none;border-radius:0 0 6px 6px;background:#f3f4f6;padding:5px 16px;font-size:14px;cursor:pointer;color:var(--text2)}
       #ct-tabs button.on{background:#fff;color:#217346;font-weight:700;border-bottom:3px solid #217346}
       body.dark #ct-tbl thead th{background:#2a2f36} body.dark #ct-tbl thead tr.ct-f th{background:#23272d}
       body.dark #ct-tbl thead tr.ct-f input,body.dark #ct-tbl td input.ct-ed,body.dark #ct-tbl td select.ct-ed{background:#1d2126;color:#eee}
@@ -174,7 +189,7 @@ async function renderCommandesTableur(ttl, c, a){
       <div style="position:relative"><i class="ti ti-search" style="position:absolute;left:9px;top:9px;color:var(--text3)"></i>
         <input class="form-input" id="ct-q" placeholder="${_T('Rechercher dans toutes les colonnes…')}" value="${_e(CT.q)}" style="padding:7px 10px 7px 30px;width:300px" oninput="ctRecherche(this.value)"></div>
       <span id="ct-compte" style="font-size:13px;color:var(--text2)"></span>
-      <span style="font-size:12px;color:var(--text3);margin-left:auto"><i class="ti ti-keyboard"></i> ${_T('Cliquez puis tapez · Entrée / Tab pour valider · Échap pour annuler · Ctrl+C / Ctrl+V · Ctrl+Z pour annuler la dernière saisie')}</span>
+      <span style="font-size:13px;color:var(--text3);margin-left:auto"><i class="ti ti-keyboard"></i> ${_T('Cliquez puis tapez · Entrée / Tab pour valider · Échap pour annuler · Ctrl+C / Ctrl+V · Ctrl+Z pour annuler la dernière saisie')}</span>
     </div>
     <div id="ct-wrap" tabindex="0"><table id="ct-tbl"></table></div>
     <div id="ct-tabs"></div>`;
@@ -190,7 +205,7 @@ async function renderCommandesTableur(ttl, c, a){
 function ctOnglets(){
   const t = $('ct-tabs'); if (!t) return;
   t.innerHTML = CT.annees.slice().sort((x, y) => y.annee - x.annee).map(a =>
-    `<button class="${a.annee === CT.annee ? 'on' : ''}" onclick="ctAnnee(${a.annee})">${a.annee} <span style="opacity:.55;font-size:11px">(${a.n})</span></button>`).join('')
+    `<button class="${a.annee === CT.annee ? 'on' : ''}" onclick="ctAnnee(${a.annee})">${a.annee} <span style="opacity:.55;font-size:12px">(${a.n})</span></button>`).join('')
     + `<span style="font-size:12px;color:var(--text3);margin-left:10px">${_T('Onglets par année, comme dans le fichier Excel')}</span>`;
 }
 function ctAnnee(a){ CT.annee = a; CT.sel = { r: 0, c: 2 }; CT.brouillon = {}; window._CT_SCROLL = null; try { localStorage.setItem('ct_annee', a); } catch (_) {} render(); }
@@ -227,7 +242,7 @@ function ctTrier(k){
 }
 
 // ── Rendu de la grille ─────────────────────────────────────────────
-const COL0 = 58;
+const COL0 = 92;
 function _gauche(i){ let x = COL0; for (let j = 0; j < i; j++) x += largeur(COLS[j]); return x; }
 function ctConstruire(){
   const t = $('ct-tbl'); if (!t) return;
@@ -246,8 +261,37 @@ function ctConstruire(){
 }
 function ligneHtml(r, idx){
   const cls = [(r.modele_demo || r.type_fauteuil_demo) ? 'ct-demo' : '', ['Annulé', 'Avoir'].includes(r.statut_calc) ? 'ct-annule' : ''].join(' ');
-  return `<tr data-i="${idx}" data-id="${r.id}" class="${cls}"><td class="ct-fig" style="left:0;text-align:center;padding:0"><button class="btn sm" style="padding:1px 5px;font-size:11px" title="${_T('Ouvrir la fiche complète (Pennylane, expédition, notes…)')}${r.notes_count ? ' — ' + r.notes_count + ' note(s)' : ''}" onclick="ctFiche(${r.id})"><i class="ti ti-external-link"></i>${r.notes_count ? '<sup style="font-size:9px">' + r.notes_count + '</sup>' : ''}</button><button class="ct-suppr${CT._doublons && CT._doublons.has(r.id) ? ' ct-dbl' : ''}" title="${CT._doublons && CT._doublons.has(r.id) ? _T('Doublon possible (même Bdc) — ') : ''}${_T('Supprimer cette ligne')}" onclick="ctSupprimer(${r.id})"><i class="ti ti-trash"></i></button></td>${
-    COLS.map((c, j) => `<td data-c="${j}" class="${j < NB_FIGEES ? 'ct-fig ' : ''}${c.ro ? 'ct-ro' : ''}" style="${j < NB_FIGEES ? 'left:' + _gauche(j) + 'px;' : ''}${styleCellule(r, c)}" title="${_e(brut(r, c))}">${htmlCellule(r, c)}</td>`).join('')}</tr>`;
+  const arts = r.articles || [];
+  const ouvert = CT.articles && arts.length && !CT.replies.has(r.id);
+  const tog = arts.length ? `<button class="ct-tog" title="${ouvert ? _T('Replier les articles') : _T('Voir les articles')} (${arts.length})" onclick="event.stopPropagation();ctReplier(${r.id})">${ouvert ? '▾' : '▸'}</button>` : '<span style="display:inline-block;width:20px"></span>';
+  return `<tr data-i="${idx}" data-id="${r.id}" class="${cls}"><td class="ct-fig" style="left:0;text-align:center;padding:0;white-space:nowrap">${tog}<button class="btn sm" style="padding:2px 6px;font-size:12.5px" title="${_T('Ouvrir la fiche complète (Pennylane, expédition, notes…)')}${r.notes_count ? ' — ' + r.notes_count + ' note(s)' : ''}" onclick="ctFiche(${r.id})"><i class="ti ti-external-link"></i>${r.notes_count ? '<sup style="font-size:9px">' + r.notes_count + '</sup>' : ''}</button><button class="ct-suppr${CT._doublons && CT._doublons.has(r.id) ? ' ct-dbl' : ''}" title="${CT._doublons && CT._doublons.has(r.id) ? _T('Doublon possible (même Bdc) — ') : ''}${_T('Supprimer cette ligne')}" onclick="ctSupprimer(${r.id})"><i class="ti ti-trash"></i></button></td>${
+    COLS.map((c, j) => `<td data-c="${j}" class="${j < NB_FIGEES ? 'ct-fig ' : ''}${c.ro ? 'ct-ro' : ''}" style="${j < NB_FIGEES ? 'left:' + _gauche(j) + 'px;' : ''}${styleCellule(r, c)}" title="${_e(brut(r, c))}">${htmlCellule(r, c)}</td>`).join('')}</tr>${ouvert ? sousLignes(r) : ''}`;
+}
+// Une sous-ligne par article : fauteuil (bleu) ou accessoire (gris), avec sa quantité
+function sousLignes(r){
+  const arts = (r.articles || []).slice().sort((a, b) => (a.type === 'fauteuil' ? 0 : 1) - (b.type === 'fauteuil' ? 0 : 1));
+  const demo = estDemo(r);
+  return arts.map((a, i) => `<tr class="ct-sub${i === arts.length - 1 ? ' ct-sub-der' : ''}" data-pid="${r.id}" ondblclick="ctFiche(${r.id})" title="${_T('Double-clic : ouvrir la fiche complète')}">
+    <td class="ct-fig" style="left:0"></td><td colspan="${COLS.length}"><div class="ct-art ${a.type === 'fauteuil' ? 'f' : 'a'}">
+      <i class="ti ${a.type === 'fauteuil' ? 'ti-wheelchair' : 'ti-tool'} ct-ico" style="font-size:18px"></i>
+      <span class="ct-type">${a.type === 'fauteuil' ? _T('Fauteuil') + (demo ? ' · ' + _T('démo') : '') : _T('Accessoire')}</span>
+      <span class="ct-des" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_e(a.designation)}">${_e(a.designation)}</span>
+      <span class="ct-q">×${_e(a.quantite || 1)}</span>
+      <span class="ct-ref">${_e(a.reference || '')}</span></div></td></tr>`).join('');
+}
+function ctReplier(id){
+  if (!CT.articles) { CT.articles = true; CT.replies = new Set(CT.rows.map(x => x.id)); try { localStorage.setItem('ct_articles', '1'); } catch (_) {} }
+  if (CT.replies.has(id)) CT.replies.delete(id); else CT.replies.add(id);
+  const i = CT.vue.findIndex(x => x.id === id); if (i >= 0) majLigne(CT.vue[i]);
+  ctMontrerSel(false); ctBoutonArticles();
+}
+function ctBasculerArticles(){
+  CT.articles = !CT.articles; CT.replies = new Set();
+  try { localStorage.setItem('ct_articles', CT.articles ? '1' : '0'); } catch (_) {}
+  ctCorps(); ctBoutonArticles();
+}
+function ctBoutonArticles(){
+  const b = $('ct-btn-art'); if (b) b.innerHTML = `<i class="ti ti-list-details"></i>${CT.articles ? _T('Masquer les articles') : _T('Détail des articles')}`;
 }
 function ctCorps(){
   const b = $('ct-body'); if (!b) return;
@@ -283,7 +327,8 @@ function ctMontrerSel(defiler){
 function majLigne(r){
   const i = CT.vue.findIndex(x => x.id === r.id); const j = CT.rows.findIndex(x => x.id === r.id);
   if (j >= 0) CT.rows[j] = r; else CT.rows.push(r);
-  if (i >= 0) { CT.vue[i] = r; const tr = document.querySelector(`#ct-body tr[data-i="${i}"]`); if (tr) { tr.outerHTML = ligneHtml(r, i); } }
+  if (i >= 0) { CT.vue[i] = r; document.querySelectorAll(`#ct-body tr.ct-sub[data-pid="${r.id}"]`).forEach(x => x.remove());
+    const tr = document.querySelector(`#ct-body tr[data-i="${i}"]`); if (tr) { tr.outerHTML = ligneHtml(r, i); } }
   return i;
 }
 
@@ -758,22 +803,22 @@ function ctRxAfficher(){
   const R = _RX, z = $('rx-res'); if (!R || !z) return;
   const nDiff = R.differents.reduce((n, d) => n + Object.keys(d.champs).length, 0);
   const pastille = (n, lib, coul) => `<span style="display:inline-flex;gap:5px;align-items:center;border:1px solid ${coul}55;color:${coul};border-radius:20px;padding:3px 10px;font-size:12.5px;font-weight:600">${n} ${lib}</span>`;
-  const th = t => `<th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2);white-space:nowrap">${t}</th>`;
+  const th = t => `<th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);font-size:13.5px;color:var(--text2);white-space:nowrap">${t}</th>`;
   const td = (t, st) => `<td style="padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;${st || ''}">${t}</td>`;
   const bloc = (id, titre, aide, n, contenu, ouvert) => `<details ${ouvert ? 'open' : ''} style="border:1px solid var(--border);border-radius:10px;margin-top:10px">
     <summary style="cursor:pointer;padding:9px 12px;font-weight:700">${titre} <span style="color:var(--text3);font-weight:500">(${n})</span></summary>
     <div style="padding:0 12px 10px"><div style="font-size:12.5px;color:var(--text3);margin-bottom:6px">${aide}</div>
     ${n ? `<label style="font-size:12.5px;display:inline-flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" onchange="document.querySelectorAll('.${id}:not(:disabled)').forEach(c=>c.checked=this.checked)" ${ouvert ? 'checked' : ''}> ${_T('Tout cocher')}</label>` : ''}
     <div style="max-height:300px;overflow:auto">${contenu}</div></div></details>`;
-  const champs = c => Object.entries(c).map(([k, v]) => `<span style="display:inline-block;background:var(--bg2,#f3f4f6);border-radius:6px;padding:1px 6px;margin:1px 3px 1px 0;font-size:12px"><b>${_e(_libCol(k))}</b> : ${_e(_fmtVal(k, v))}</span>`).join('');
-  const tCompl = R.completer.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Valeurs du fichier à reporter'))}</tr>` +
+  const champs = c => Object.entries(c).map(([k, v]) => `<span style="display:inline-block;background:var(--bg2,#f3f4f6);border-radius:6px;padding:2px 7px;margin:1px 3px 1px 0;font-size:14px"><b>${_e(_libCol(k))}</b> : ${_e(_fmtVal(k, v))}</span>`).join('');
+  const tCompl = R.completer.length ? `<table style="width:100%;border-collapse:collapse;font-size:14.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Valeurs du fichier à reporter'))}</tr>` +
     R.completer.map((r, i) => `<tr>${td(`<input type="checkbox" class="rx-c" data-i="${i}" checked>`)}${td(r.ligne)}${td(_e(r.bdc || r.bdc_excel), 'font-family:monospace')}${td(_e(r.distributeur))}${td(champs(r.champs))}</tr>`).join('') + '</table>' : '';
   let lignesDiff = []; R.differents.forEach((r, i) => Object.entries(r.champs).forEach(([k, v]) => lignesDiff.push({ i, k, v, r })));
-  const tDiff = lignesDiff.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Colonne'))}${th(_T('Dans l’appli'))}${th(_T('Dans le fichier'))}</tr>` +
+  const tDiff = lignesDiff.length ? `<table style="width:100%;border-collapse:collapse;font-size:14.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Colonne'))}${th(_T('Dans l’appli'))}${th(_T('Dans le fichier'))}</tr>` +
     lignesDiff.map(d => `<tr>${td(`<input type="checkbox" class="rx-d" data-i="${d.i}" data-k="${d.k}" title="${_T('Remplacer par la valeur du fichier')}">`)}${td(d.r.ligne)}${td(_e(d.r.bdc || d.r.bdc_excel), 'font-family:monospace')}${td(_e(d.r.distributeur))}${td('<b>' + _e(_libCol(d.k)) + '</b>')}${td(_e(_fmtVal(d.k, d.v.appli)), 'color:var(--text2)')}${td(_e(_fmtVal(d.k, d.v.excel)), 'color:#b45309;font-weight:600')}</tr>`).join('') + '</table>' : '';
-  const tAbs = R.absentes.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Date'))}${th(_T('Modèle / Accessoire'))}</tr>` +
+  const tAbs = R.absentes.length ? `<table style="width:100%;border-collapse:collapse;font-size:14.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Date'))}${th(_T('Modèle / Accessoire'))}</tr>` +
     R.absentes.map((a, i) => `<tr>${td(`<input type="checkbox" class="rx-a" data-i="${i}" ${a.fiche ? '' : 'disabled title="' + _T('Fiche distributeur non reconnue : à créer depuis la vue tableur') + '"'}>`)}${td(a.ligne)}${td(_e(a.excel.bdc), 'font-family:monospace')}${td(_e(a.excel.distributeur_nom) + (a.fiche ? '' : ` <span style="color:var(--danger);font-size:11.5px">(${_T('fiche inconnue')})</span>`))}${td(_e(dateFr(a.excel.date_commande)))}${td(_e([a.excel.modele, a.excel.accessoire].filter(Boolean).join(' · ')))}</tr>`).join('') + '</table>' : '';
-  const tSeules = R.seules_appli.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('BDC')}${th(_T('Distributeur'))}${th(_T('Date'))}</tr>` +
+  const tSeules = R.seules_appli.length ? `<table style="width:100%;border-collapse:collapse;font-size:14.5px"><tr>${th('BDC')}${th(_T('Distributeur'))}${th(_T('Date'))}</tr>` +
     R.seules_appli.map(s => `<tr>${td(_e(s.bdc || '—'), 'font-family:monospace')}${td(_e(s.distributeur))}${td(_e(dateFr(s.date_commande)))}</tr>`).join('') + '</table>' : '';
   z.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">
       ${pastille(R.lignes_excel, _T('lignes dans le fichier'), '#475569')}${pastille(R.rapprochees, _T('retrouvées dans l’appli'), '#16a34a')}
@@ -830,5 +875,5 @@ async function ctRxAppliquer(btn){
   render();
 }
 
-Object.assign(window, { ctRapprocherExcel, ctRxAnalyser, ctRxAppliquer, ctSupprimer, ctDocs, ctDocsListe, ctDocsEnvoyer, ctDocsStatut, ctDocsGerer, ctDocsSauver, renderCommandesTableur, ctAnnee, ctRecherche, ctFiltre, ctTrier, ctNouvelleLigne, ctFiche, ctRedim, ctLegende });
+Object.assign(window, { ctReplier, ctBasculerArticles, ctRapprocherExcel, ctRxAnalyser, ctRxAppliquer, ctSupprimer, ctDocs, ctDocsListe, ctDocsEnvoyer, ctDocsStatut, ctDocsGerer, ctDocsSauver, renderCommandesTableur, ctAnnee, ctRecherche, ctFiltre, ctTrier, ctNouvelleLigne, ctFiche, ctRedim, ctLegende });
 })();
