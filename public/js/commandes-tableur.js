@@ -113,6 +113,7 @@ async function renderCommandesTableur(ttl, c, a){
   ttl.textContent = _T('Test suivi commandes');
   a.innerHTML = `<span id="ct-maj" style="font-size:12px;color:var(--text3);margin-right:6px"></span>
     <button class="btn sm" onclick="ctLegende()"><i class="ti ti-palette"></i>${_T('Légende')}</button>
+    <button class="btn sm" onclick="ctRapprocherExcel()" title="${_T('Comparer avec le fichier Excel de l’équipe et reporter ce qui manque')}"><i class="ti ti-arrows-diff"></i>${_T('Rapprocher mon Excel')}</button>
     <button class="btn sm success" onclick="API.exportExcel('commandes',{annee:${CT.annee}})"><i class="ti ti-file-spreadsheet"></i>Excel</button>
     <button class="btn sm" onclick="setView('commandes')" title="${_T('Revenir au Suivi commandes habituel')}"><i class="ti ti-list"></i>${_T('Vue classique')}</button>
     <button class="btn sm primary" onclick="ctNouvelleLigne()"><i class="ti ti-plus"></i>${_T('Nouvelle ligne')}</button>`;
@@ -727,5 +728,107 @@ async function ctDocsSauver(){
   catch (e) { toast(e.message, 'ti-alert-circle', 'var(--danger)'); }
 }
 
-Object.assign(window, { ctSupprimer, ctDocs, ctDocsListe, ctDocsEnvoyer, ctDocsStatut, ctDocsGerer, ctDocsSauver, renderCommandesTableur, ctAnnee, ctRecherche, ctFiltre, ctTrier, ctNouvelleLigne, ctFiche, ctRedim, ctLegende });
+// ── Rapprocher le fichier Excel de l'équipe (onglet de l'année affichée) ──────────
+// Aperçu d'abord : rien n'est modifié avant « Appliquer la sélection ».
+// À compléter (cases vides dans l'appli) : cochées par défaut · Différences : à cocher une par une
+// · Lignes absentes : création possible seulement si la fiche distributeur est reconnue.
+let _RX = null;
+const _libCol = k => (COLS.find(c => c.k === k) || {}).l || k;
+const _fmtVal = (k, v) => (k === 'date_commande' || k === 'date_livraison') ? dateFr(v) : String(v == null ? '' : v);
+function ctRapprocherExcel(){
+  _RX = null;
+  showModal(`<div class="modal-header"><i class="ti ti-file-spreadsheet" style="font-size:19px;color:var(--accent)"></i><h2 style="flex:1">${_T('Rapprocher mon fichier Excel')} — ${CT.annee}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" id="rx-corps">
+      <p style="font-size:13.5px;color:var(--text2);margin-top:0">${_T('Choisissez le fichier Excel des commandes : seul l’onglet')} <b>${CT.annee}</b> ${_T('est lu. Chaque ligne est retrouvée dans l’appli par son n° de BDC. Vous verrez ce qui manque ou diffère avant de valider — rien n’est modifié sans votre accord.')}</p>
+      <input type="file" id="rx-fichier" accept=".xlsx,.xlsm,.xls" onchange="ctRxAnalyser(this.files[0])">
+      <div id="rx-res" style="margin-top:14px"></div>
+    </div>`);
+  const m = document.querySelector('#modal-area .modal'); if (m) { m.style.maxWidth = '1150px'; m.style.width = '96vw'; }
+}
+async function ctRxAnalyser(f){
+  const z = $('rx-res'); if (!f || !z) return;
+  z.innerHTML = `<div style="color:var(--text3)"><i class="ti ti-loader-2"></i> ${_T('Lecture du fichier et comparaison avec l’appli…')}</div>`;
+  try {
+    const b64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(new Error(_T('Lecture du fichier impossible'))); r.readAsDataURL(f); });
+    _RX = await API.post('/commandes-tableur/rapprocher-excel', { fichier: b64, annee: CT.annee });
+    ctRxAfficher();
+  } catch (e) { z.innerHTML = `<div style="color:var(--danger)"><i class="ti ti-alert-circle"></i> ${_e(e.message)}</div>`; }
+}
+function ctRxAfficher(){
+  const R = _RX, z = $('rx-res'); if (!R || !z) return;
+  const nDiff = R.differents.reduce((n, d) => n + Object.keys(d.champs).length, 0);
+  const pastille = (n, lib, coul) => `<span style="display:inline-flex;gap:5px;align-items:center;border:1px solid ${coul}55;color:${coul};border-radius:20px;padding:3px 10px;font-size:12.5px;font-weight:600">${n} ${lib}</span>`;
+  const th = t => `<th style="text-align:left;padding:5px 8px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text2);white-space:nowrap">${t}</th>`;
+  const td = (t, st) => `<td style="padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:top;${st || ''}">${t}</td>`;
+  const bloc = (id, titre, aide, n, contenu, ouvert) => `<details ${ouvert ? 'open' : ''} style="border:1px solid var(--border);border-radius:10px;margin-top:10px">
+    <summary style="cursor:pointer;padding:9px 12px;font-weight:700">${titre} <span style="color:var(--text3);font-weight:500">(${n})</span></summary>
+    <div style="padding:0 12px 10px"><div style="font-size:12.5px;color:var(--text3);margin-bottom:6px">${aide}</div>
+    ${n ? `<label style="font-size:12.5px;display:inline-flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" onchange="document.querySelectorAll('.${id}:not(:disabled)').forEach(c=>c.checked=this.checked)" ${ouvert ? 'checked' : ''}> ${_T('Tout cocher')}</label>` : ''}
+    <div style="max-height:300px;overflow:auto">${contenu}</div></div></details>`;
+  const champs = c => Object.entries(c).map(([k, v]) => `<span style="display:inline-block;background:var(--bg2,#f3f4f6);border-radius:6px;padding:1px 6px;margin:1px 3px 1px 0;font-size:12px"><b>${_e(_libCol(k))}</b> : ${_e(_fmtVal(k, v))}</span>`).join('');
+  const tCompl = R.completer.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Valeurs du fichier à reporter'))}</tr>` +
+    R.completer.map((r, i) => `<tr>${td(`<input type="checkbox" class="rx-c" data-i="${i}" checked>`)}${td(r.ligne)}${td(_e(r.bdc || r.bdc_excel), 'font-family:monospace')}${td(_e(r.distributeur))}${td(champs(r.champs))}</tr>`).join('') + '</table>' : '';
+  let lignesDiff = []; R.differents.forEach((r, i) => Object.entries(r.champs).forEach(([k, v]) => lignesDiff.push({ i, k, v, r })));
+  const tDiff = lignesDiff.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Colonne'))}${th(_T('Dans l’appli'))}${th(_T('Dans le fichier'))}</tr>` +
+    lignesDiff.map(d => `<tr>${td(`<input type="checkbox" class="rx-d" data-i="${d.i}" data-k="${d.k}" title="${_T('Remplacer par la valeur du fichier')}">`)}${td(d.r.ligne)}${td(_e(d.r.bdc || d.r.bdc_excel), 'font-family:monospace')}${td(_e(d.r.distributeur))}${td('<b>' + _e(_libCol(d.k)) + '</b>')}${td(_e(_fmtVal(d.k, d.v.appli)), 'color:var(--text2)')}${td(_e(_fmtVal(d.k, d.v.excel)), 'color:#b45309;font-weight:600')}</tr>`).join('') + '</table>' : '';
+  const tAbs = R.absentes.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('')}${th(_T('Ligne'))}${th('BDC')}${th(_T('Distributeur'))}${th(_T('Date'))}${th(_T('Modèle / Accessoire'))}</tr>` +
+    R.absentes.map((a, i) => `<tr>${td(`<input type="checkbox" class="rx-a" data-i="${i}" ${a.fiche ? '' : 'disabled title="' + _T('Fiche distributeur non reconnue : à créer depuis la vue tableur') + '"'}>`)}${td(a.ligne)}${td(_e(a.excel.bdc), 'font-family:monospace')}${td(_e(a.excel.distributeur_nom) + (a.fiche ? '' : ` <span style="color:var(--danger);font-size:11.5px">(${_T('fiche inconnue')})</span>`))}${td(_e(dateFr(a.excel.date_commande)))}${td(_e([a.excel.modele, a.excel.accessoire].filter(Boolean).join(' · ')))}</tr>`).join('') + '</table>' : '';
+  const tSeules = R.seules_appli.length ? `<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr>${th('BDC')}${th(_T('Distributeur'))}${th(_T('Date'))}</tr>` +
+    R.seules_appli.map(s => `<tr>${td(_e(s.bdc || '—'), 'font-family:monospace')}${td(_e(s.distributeur))}${td(_e(dateFr(s.date_commande)))}</tr>`).join('') + '</table>' : '';
+  z.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap">
+      ${pastille(R.lignes_excel, _T('lignes dans le fichier'), '#475569')}${pastille(R.rapprochees, _T('retrouvées dans l’appli'), '#16a34a')}
+      ${pastille(R.identiques, _T('identiques'), '#16a34a')}${pastille(R.completer.length, _T('à compléter'), '#2563eb')}
+      ${pastille(nDiff, _T('différences'), '#b45309')}${pastille(R.absentes.length, _T('absentes de l’appli'), '#dc2626')}</div>
+    ${bloc('rx-c', _T('À compléter dans l’appli'), _T('Cases vides dans l’appli mais remplies dans le fichier : les valeurs du fichier seront recopiées. Rien n’est écrasé.'), R.completer.length, tCompl, true)}
+    ${bloc('rx-d', _T('Différences'), _T('L’appli et le fichier ne disent pas la même chose. Cochez seulement ce que le fichier a de plus juste : la valeur de l’appli sera remplacée.'), lignesDiff.length, tDiff, false)}
+    ${bloc('rx-a', _T('Absentes de l’appli'), _T('Lignes du fichier sans commande correspondante (n° de BDC introuvable). Cochées, elles sont créées dans l’appli avec les informations du fichier.'), R.absentes.length, tAbs, false)}
+    ${bloc('rx-s', _T('Seulement dans l’appli'), _T('Commandes de l’appli absentes du fichier (souvent un 2e n° de BDC regroupé sur une seule ligne dans Excel). Pour information.'), R.seules_appli.length, tSeules, false)}
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;align-items:center">
+      <span id="rx-prog" style="font-size:12.5px;color:var(--text3);margin-right:auto"></span>
+      <button class="btn" onclick="closeModal()">${_T('Fermer')}</button>
+      <button class="btn primary" id="rx-go" onclick="ctRxAppliquer(this)"><i class="ti ti-check"></i>${_T('Appliquer la sélection')}</button></div>`;
+}
+function _rxCorps(champs){
+  const corps = {};
+  for (const [k, v] of Object.entries(champs)) {
+    const c = COLS.find(x => x.k === k);
+    try { corps[k] = c ? convertir(c, c.type === 'date' ? dateFr(v) : v) : v; } catch (_) { corps[k] = v; }
+  }
+  return corps;
+}
+async function ctRxAppliquer(btn){
+  const R = _RX; if (!R) return;
+  const parId = {};
+  document.querySelectorAll('.rx-c:checked').forEach(cb => { const r = R.completer[+cb.dataset.i]; Object.assign(parId[r.id] = parId[r.id] || {}, r.champs); });
+  document.querySelectorAll('.rx-d:checked').forEach(cb => { const r = R.differents[+cb.dataset.i], k = cb.dataset.k; (parId[r.id] = parId[r.id] || {})[k] = r.champs[k].excel; });
+  const aCreer = [...document.querySelectorAll('.rx-a:checked')].map(cb => R.absentes[+cb.dataset.i]);
+  const nMaj = Object.keys(parId).length;
+  if (!nMaj && !aCreer.length) { toast(_T('Rien de coché'), 'ti-info-circle'); return; }
+  if (!confirm(_T('Mettre à jour ') + nMaj + _T(' commande(s) et en créer ') + aCreer.length + ' ?')) return;
+  btn.disabled = true; const prog = $('rx-prog'); let ok = 0, ko = 0, cree = 0; const erreurs = [];
+  const ids = Object.keys(parId);
+  for (let i = 0; i < ids.length; i++) {
+    if (prog) prog.textContent = _T('Mise à jour ') + (i + 1) + ' / ' + ids.length + '…';
+    try { await API.updateCommande(ids[i], _rxCorps(parId[ids[i]])); CT.miens[ids[i]] = Date.now(); ok++; }
+    catch (e) { ko++; erreurs.push('#' + ids[i] + ' : ' + e.message); }
+  }
+  for (let i = 0; i < aCreer.length; i++) {
+    const a = aCreer[i]; if (prog) prog.textContent = _T('Création ') + (i + 1) + ' / ' + aCreer.length + '…';
+    const x = a.excel, champs = {};
+    ['groupe', 'modele', 'accessoire', 'bdc', 'date_commande', 'vf_order_id', 'client_final', 'num_suivi', 'date_livraison', 'num_serie', 'num_facture', 'invoice_se', 'informations'].forEach(k => { if (x[k]) champs[k] = x[k]; });
+    const body = { ..._rxCorps(champs), distributeur_nom: a.fiche.nom, client_id: a.fiche.id, annee_onglet: CT.annee };
+    if (!body.date_commande) body.date_commande = `${CT.annee}-01-01`;
+    try {
+      const c = await API.createCommande(body); const id = c.id || (c.commande && c.commande.id);
+      if (id && x.docs_fre) await API.updateCommande(id, { docs_fre: x.docs_fre });
+      CT.miens[id] = Date.now(); cree++;
+    } catch (e) { ko++; erreurs.push(_T('Ligne ') + a.ligne + ' : ' + e.message); }
+  }
+  closeModal();
+  toast(ok + _T(' commande(s) mise(s) à jour') + (cree ? ', ' + cree + _T(' créée(s)') : '') + (ko ? ' — ' + ko + _T(' erreur(s)') : ''), ko ? 'ti-alert-triangle' : 'ti-check', ko ? 'var(--warning)' : 'var(--success)');
+  if (erreurs.length) console.warn('Rapprochement Excel :', erreurs);
+  render();
+}
+
+Object.assign(window, { ctRapprocherExcel, ctRxAnalyser, ctRxAppliquer, ctSupprimer, ctDocs, ctDocsListe, ctDocsEnvoyer, ctDocsStatut, ctDocsGerer, ctDocsSauver, renderCommandesTableur, ctAnnee, ctRecherche, ctFiltre, ctTrier, ctNouvelleLigne, ctFiche, ctRedim, ctLegende });
 })();

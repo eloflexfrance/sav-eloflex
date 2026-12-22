@@ -147,4 +147,107 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
       res.json({ ok: true, envoye_a: dest });
     } catch (e) { res.status(500).json({ error: (e.response && e.response.data && e.response.data.message) || e.message }); }
   });
+
+  // ── Rapprochement avec le fichier Excel de l'équipe (onglet d'une année) ──────────
+  // LECTURE SEULE : compare chaque ligne du fichier aux commandes de l'appli (par n° de BDC)
+  // et renvoie ce qu'il faudrait compléter / ce qui diffère / ce qui manque. L'application des
+  // changements se fait ensuite depuis l'écran, ligne par ligne, via PUT /commandes/:id et POST /commandes.
+  const COLS_XL = {
+    'groupe': 'groupe', 'distributeur': 'distributeur_nom', 'modèle': 'modele', 'modele': 'modele', 'accessoire': 'accessoire',
+    'bdc': 'bdc', 'date': 'date_commande', 'order': 'vf_order_id', 'client': 'client_final', 'n° suivi': 'num_suivi',
+    'livraison': 'date_livraison', 'n° de série': 'num_serie', 'docs fre': 'docs_fre', 'facture': 'num_facture',
+    'invoice se': 'invoice_se', 'informations': 'informations' };
+  const COMPARES = ['groupe', 'modele', 'accessoire', 'date_commande', 'vf_order_id', 'client_final', 'num_suivi',
+    'date_livraison', 'num_serie', 'docs_fre', 'num_facture', 'invoice_se', 'informations'];
+  const isoDate = v => {
+    if (v instanceof Date && !isNaN(v)) return new Date(v.getTime() - v.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const s = String(v || '').trim(); let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0];
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; }
+    return '';
+  };
+  const valXl = (k, v) => {
+    if (v == null) return '';
+    if (k === 'date_commande' || k === 'date_livraison') return isoDate(v);
+    const s = String(v).replace(/_x000D_/g, '').replace(/\r/g, '').trim();
+    if (/^-+$/.test(s)) return '';
+    if (k === 'docs_fre') return /^(true|vrai|oui|1|x)$/i.test(s) ? 'Oui' : /^(false|faux|non|0)$/i.test(s) ? 'Non' : s;
+    return s;
+  };
+  const normTxt = x => String(x == null ? '' : x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  const egal = (k, a, b) => {
+    if (k === 'date_commande' || k === 'date_livraison') return String(a || '').slice(0, 10) === String(b || '').slice(0, 10);
+    if (['num_suivi', 'num_serie', 'num_facture', 'invoice_se', 'vf_order_id'].includes(k)) return normTxt(a).replace(/[\s\-]/g, '') === normTxt(b).replace(/[\s\-]/g, '');
+    return normTxt(a) === normTxt(b);
+  };
+  // Jetons d'un n° de BDC saisi librement (« D3507+D3511 », « D-2026-09-60 / BC numéro BC/0541 »…)
+  const jetons = s => {
+    s = String(s || '').toUpperCase().replace(/D\s*-\s*(\d{4})/g, 'D-$1').replace(/D\s+(\d{4}-)/g, 'D-$1');
+    return [...new Set((s.match(/[A-Z]{1,3}-\d{4}-\d{2}-\d+|BC\/\d+|[A-Z]{1,3}\d{3,}|\d{4,}/g) || []).map(t => t.replace(/^([A-Z]{1,3}-\d{4}-\d{2})-0*(\d+)$/, '$1-$2')))];
+  };
+  const nomCourt = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\(.*?\)/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+  router.post('/commandes-tableur/rapprocher-excel', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const annee = parseInt(b.annee) || new Date().getFullYear();
+      if (!b.fichier) return res.status(400).json({ error: 'Fichier manquant' });
+      const XLSX = require('xlsx');
+      const wb = XLSX.read(Buffer.from(String(b.fichier).replace(/^data:[^,]*,/, ''), 'base64'), { type: 'buffer', cellDates: true });
+      const nomFeuille = wb.SheetNames.find(n => n.trim() === String(annee));
+      if (!nomFeuille) return res.status(400).json({ error: `Onglet « ${annee} » introuvable dans le fichier (onglets : ${wb.SheetNames.join(', ')})` });
+      const grille = XLSX.utils.sheet_to_json(wb.Sheets[nomFeuille], { header: 1, raw: true, defval: null });
+      const entete = (grille[0] || []).map(h => String(h || '').trim().toLowerCase());
+      const idx = {}; entete.forEach((h, i) => { if (COLS_XL[h] && idx[COLS_XL[h]] == null) idx[COLS_XL[h]] = i; });
+      if (idx.bdc == null || idx.distributeur_nom == null) return res.status(400).json({ error: 'Colonnes « Bdc » et « Distributeur » introuvables sur la 1re ligne de l\'onglet' });
+      const lignesXl = [];
+      grille.slice(1).forEach((r, i) => {
+        if (!r || !r.some(v => v != null && String(v).trim() !== '')) return;
+        const x = { _ligne: i + 2 };
+        for (const [k, col] of Object.entries(idx)) x[k] = valXl(k, r[col]);
+        if (!x.distributeur_nom && !x.bdc) return;
+        lignesXl.push(x);
+      });
+
+      const conds = [], p = []; filtrePays(res, conds, p); p.push(annee);
+      conds.push(`(cmd.annee_onglet=$${p.length} OR (cmd.annee_onglet IS NULL AND EXTRACT(YEAR FROM NULLIF(cmd.date_commande,'')::date)=$${p.length}))`);
+      const cmds = await db.all(`SELECT ${CHAMPS} FROM commandes cmd LEFT JOIN clients c ON c.id=cmd.client_id WHERE ${conds.join(' AND ')} ORDER BY cmd.id`, p);
+      const parJeton = {};
+      cmds.forEach(c => jetons(c.bdc).forEach(t => (parJeton[t] = parJeton[t] || []).push(c)));
+      const pris = new Set();
+      const choisir = (x, cands) => {
+        cands = cands.filter(c => !pris.has(c.id));
+        if (cands.length <= 1) return cands[0] || null;
+        const nx = nomCourt(x.distributeur_nom);
+        const score = c => (nomCourt(c.distributeur_nom || c.client_nom) === nx ? 4 : (nx && nomCourt(c.distributeur_nom || '').split(' ')[0] === nx.split(' ')[0] ? 2 : 0))
+          + (x.num_serie && egal('num_serie', x.num_serie, c.num_serie) ? 3 : 0) + (x.date_commande && egal('date_commande', x.date_commande, c.date_commande) ? 1 : 0);
+        return cands.sort((a, b2) => score(b2) - score(a))[0];
+      };
+      const completer = [], differents = [], absentes = []; let identiques = 0;
+      for (const x of lignesXl) {
+        let cmd = null;
+        for (const t of jetons(x.bdc)) { if (parJeton[t]) { cmd = choisir(x, parJeton[t]); if (cmd) break; } }
+        if (!cmd) { absentes.push({ ligne: x._ligne, excel: x }); continue; }
+        pris.add(cmd.id);
+        const aCompleter = {}, diff = {};
+        for (const k of COMPARES) {
+          if (idx[k] == null) continue;
+          const vx = x[k];
+          const vg = k === 'num_facture' ? (cmd.num_facture || cmd.num_facture_pennylane || '') : (k.startsWith('date_') ? String(cmd[k] || '').slice(0, 10) : (cmd[k] == null ? '' : String(cmd[k])));
+          if (!vx || egal(k, vx, vg)) continue;
+          if (!String(vg).trim()) aCompleter[k] = vx; else diff[k] = { excel: vx, appli: vg };
+        }
+        const base = { ligne: x._ligne, id: cmd.id, bdc: cmd.bdc, bdc_excel: x.bdc, distributeur: cmd.distributeur_nom };
+        if (Object.keys(aCompleter).length) completer.push({ ...base, champs: aCompleter });
+        if (Object.keys(diff).length) differents.push({ ...base, champs: diff });
+        if (!Object.keys(aCompleter).length && !Object.keys(diff).length) identiques++;
+      }
+      // Fiche distributeur reconnue (nom identique) : la création d'une ligne absente n'est proposée que dans ce cas
+      const clients = await db.all(`SELECT id, nom FROM clients`);
+      const parNom = {}; clients.forEach(c => { const k = nomCourt(c.nom); if (k && !parNom[k]) parNom[k] = c; });
+      absentes.forEach(a => { const f = parNom[nomCourt(a.excel.distributeur_nom)]; a.fiche = f ? { id: f.id, nom: f.nom } : null; });
+      const seules = cmds.filter(c => !pris.has(c.id)).map(c => ({ id: c.id, bdc: c.bdc, distributeur: c.distributeur_nom, date_commande: c.date_commande }));
+      res.json({ annee, feuille: nomFeuille, lignes_excel: lignesXl.length, commandes_appli: cmds.length,
+        rapprochees: lignesXl.length - absentes.length, identiques, completer, differents, absentes, seules_appli: seules });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
 };
