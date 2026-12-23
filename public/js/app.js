@@ -11270,9 +11270,9 @@ function pretBonHTML(p){
   const formuleTxt = PRET_FORMULES[p.formule]||p.formule||'';
   return `<div style="font-family:Calibri,Arial,sans-serif;color:#222;font-size:12px;line-height:1.45;max-width:760px;margin:0 auto">
     <div style="text-align:center;color:#1F5C8C;font-size:18px;font-weight:bold;margin:0 0 3px">BON DE PRÊT — FAUTEUIL ROULANT ÉLECTRIQUE</div>
-    <div style="text-align:center;font-style:italic;color:#666;font-size:12px;margin:0 0 10px;padding-bottom:7px;border-bottom:2px solid #1F5C8C">ELOFLEX SAS — Offre de prêt / essai (non valable sur les accessoires)</div>
+    <div style="text-align:center;font-style:italic;color:#666;font-size:12px;margin:0 0 10px;padding-bottom:7px;border-bottom:2px solid #1F5C8C">ELOFLEX FRANCE SAS — Offre de prêt / essai (non valable sur les accessoires)</div>
     <table style="width:100%;border-collapse:collapse;margin:0 0 8px"><tr>
-      <td style="border:1px solid #CCC;padding:6px 9px;vertical-align:top;width:50%"><b style="color:#1F5C8C">PRÊTEUR</b><br><b>ELOFLEX SAS</b><br>Contact SAV : ${esc(CURRENT_USER&&CURRENT_USER.nom||'')}</td>
+      <td style="border:1px solid #CCC;padding:6px 9px;vertical-align:top;width:50%"><b style="color:#1F5C8C">PRÊTEUR</b><br><b>ELOFLEX FRANCE SAS</b><br>Contact SAV : ${esc(CURRENT_USER&&CURRENT_USER.nom||'')}</td>
       <td style="border:1px solid #CCC;padding:6px 9px;vertical-align:top;width:50%"><b style="color:#1F5C8C">DISTRIBUTEUR EMPRUNTEUR</b><br><b>${esc(p.distributeur_nom||'—')}</b><br>${esc(p.adresse||'')}<br>${esc(p.contact||'')} ${esc(fmtTel(p.tel||''))}<br>${esc(p.email||'')}${p.livraison_autre?`<br><span style="color:#1F5C8C">📦 Livraison : ${esc(p.livraison_nom||'')}${p.livraison_adresse?' — '+esc(p.livraison_adresse):''}</span>`:''}</td>
     </tr></table>
     <table style="width:100%;border-collapse:collapse;margin:0 0 8px"><tr>
@@ -11336,7 +11336,7 @@ function pretBonHTML(p){
     <p style="margin:0 0 8px;font-size:11px"><strong>Option d'achat :</strong> <span style="font-style:italic;color:#555">l'emprunteur peut proposer le rachat du matériel à tout moment. Prix fixé d'un commun accord, formalisé par une facture de vente distincte.</span></p>
     <div style="background:#1F5C8C;color:#fff;font-weight:bold;font-size:12px;padding:4px 9px">SIGNATURES</div>
     <table style="width:100%;border-collapse:collapse;margin:8px 0 0"><tr>
-      <td style="border:1px solid #CCC;padding:6px 9px;width:50%;vertical-align:top"><b>ELOFLEX SAS</b><br>${esc(p.signataire_eloflex||(CURRENT_USER&&CURRENT_USER.nom)||'')}<br><span style="font-size:10px;color:#777">Signé électroniquement le ${fd(((p.eloflex_date||p.created_at||new Date().toISOString())+'').slice(0,10))}</span></td>
+      <td style="border:1px solid #CCC;padding:6px 9px;width:50%;vertical-align:top"><b>ELOFLEX FRANCE SAS</b><br>${esc(p.signataire_eloflex||(CURRENT_USER&&CURRENT_USER.nom)||'')}<br><span style="font-size:10px;color:#777">Signé électroniquement le ${fd(((p.eloflex_date||p.created_at||new Date().toISOString())+'').slice(0,10))}</span></td>
       <td style="border:1px solid #CCC;padding:6px 9px;width:50%;vertical-align:top"><b>Distributeur</b><br>${p.signataire_nom?('Signé par : '+esc(p.signataire_nom)+(p.signed_at?' le '+fd((''+p.signed_at).slice(0,10)):'')):'Nom : _______________  « Lu et approuvé, bon pour accord »'}<br>${p.signature_data?`<img src="${p.signature_data}" style="max-height:60px;max-width:220px;margin-top:4px">`:'&nbsp;'}</td>
     </tr></table>
   </div>`;
@@ -11520,7 +11520,7 @@ function contratBonHTML(c){
   return `<div style="font-family:Calibri,Arial,sans-serif;color:#222;font-size:12px;line-height:1.5;max-width:760px;margin:0 auto">
     <div style="text-align:center;color:#1F5C8C;font-size:17px;font-weight:bold">CONTRAT-CADRE DE PRÊT À USAGE</div>
     <div style="text-align:center;font-style:italic;color:#666;font-size:12px;margin:0 0 10px;border-bottom:2px solid #1F5C8C;padding-bottom:7px">Commodat – Articles 1875 à 1891 du Code civil</div>
-    <p><b>Entre</b> ELOFLEX SAS (« le Prêteur »)${c.representant_eloflex?', représentée par '+esc(c.representant_eloflex):''} <b>et</b> ${nom} (« l'Emprunteur »)${c.siege_distrib?', dont le siège social est situé '+esc(c.siege_distrib):''}${c.siret_distrib?' — '+(String(c.siret_distrib).replace(/\s+/g,'').length===9?'SIREN':'SIRET')+' : '+esc(c.siret_distrib):''}${c.representant_distrib?', représenté par '+esc(c.representant_distrib):''}.</p>
+    <p><b>Entre</b> ELOFLEX FRANCE SAS, 40 Avenue Augustin Dumont, 92240 Malakoff, SIREN 100 749 134 (« le Prêteur »)${c.representant_eloflex?', représentée par '+esc(c.representant_eloflex):''} <b>et</b> ${nom} (« l'Emprunteur »)${c.siege_distrib?', dont le siège social est situé '+esc(c.siege_distrib):''}${c.siret_distrib?' — '+(String(c.siret_distrib).replace(/\s+/g,'').length===9?'SIREN':'SIRET')+' : '+esc(c.siret_distrib):''}${c.representant_distrib?', représenté par '+esc(c.representant_distrib):''}.</p>
     <h3 style="color:#1F5C8C;font-size:13px;margin:12px 0 4px">Article 1 – Objet et nature juridique</h3>
     <p>Mise à disposition, à titre gratuit et temporaire, de fauteuils roulants électriques Eloflex aux fins exclusives d'essai patient supervisé par un ergothérapeute (arrêté du 6 février 2025 modifié, VPH, art. L.165-1 CSS). Commodat : ELOFLEX conserve la pleine propriété ; aucun transfert de propriété ne résulte de la remise. Chaque prêt fait l'objet d'un Bon de Prêt distinct.</p>
     <h3 style="color:#1F5C8C;font-size:13px;margin:12px 0 4px">Article 2 – Formules de prêt</h3>
@@ -11558,7 +11558,7 @@ function contratBonHTML(c){
     <p>Droit français ; à défaut d'accord amiable, compétence exclusive des juridictions du siège d'ELOFLEX. Modification par avenant écrit ; divisibilité des clauses.</p>
     <p style="margin-top:10px">Fait à ${esc(c.lieu||'……………')}, le ${c.signed_at?fd((''+c.signed_at).slice(0,10)):'……/……/………'} — en deux exemplaires originaux.</p>
     <table style="width:100%;border-collapse:collapse;margin-top:8px"><tr>
-      <td style="border:1px solid #CCC;padding:6px 9px;width:50%;vertical-align:top"><b>LE PRÊTEUR — ELOFLEX SAS</b><br>Représenté par : ${esc(c.representant_eloflex||'')}<br><span style="font-size:10px;color:#777">Signé électroniquement le ${fd(((c.eloflex_date||c.created_at||new Date().toISOString())+'').slice(0,10))}</span></td>
+      <td style="border:1px solid #CCC;padding:6px 9px;width:50%;vertical-align:top"><b>LE PRÊTEUR — ELOFLEX FRANCE SAS</b><br>Représenté par : ${esc(c.representant_eloflex||'')}<br><span style="font-size:10px;color:#777">Signé électroniquement le ${fd(((c.eloflex_date||c.created_at||new Date().toISOString())+'').slice(0,10))}</span></td>
       <td style="border:1px solid #CCC;padding:6px 9px;width:50%;vertical-align:top"><b>L'EMPRUNTEUR</b><br>${nom}<br>${c.signataire_nom?('Signé par : '+esc(c.signataire_nom)+(c.signed_at?' le '+fd((''+c.signed_at).slice(0,10)):'')):'Nom : _______________  « Lu et approuvé, bon pour accord »'}<br>${c.signature_data?`<img src="${c.signature_data}" style="max-height:60px;max-width:220px;margin-top:4px">`:'&nbsp;'}</td>
     </tr></table>
   </div>`;

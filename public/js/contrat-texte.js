@@ -4,7 +4,7 @@
   function contratHTML(c){
     return '<h1>CONTRAT-CADRE DE PRÊT À USAGE</h1>'+
       '<div class="sub">Commodat – Articles 1875 à 1891 du Code civil</div>'+
-      '<p class="a"><b>Entre</b> ELOFLEX SAS (« le Prêteur »)'+(c.representant_eloflex?', représentée par '+esc(c.representant_eloflex):'')+
+      '<p class="a"><b>Entre</b> ELOFLEX FRANCE SAS, 40 Avenue Augustin Dumont, 92240 Malakoff, SIREN 100 749 134 (« le Prêteur »)'+(c.representant_eloflex?', représentée par '+esc(c.representant_eloflex):'')+
         ' <b>et</b> '+esc(c.distributeur_nom||'…')+' (« l\'Emprunteur »)'+(c.siege_distrib?', dont le siège social est situé '+esc(c.siege_distrib):'')+(c.siret_distrib?' — '+(String(c.siret_distrib).replace(/\s+/g,'').length===9?'SIREN':'SIRET')+' : '+esc(c.siret_distrib):'')+
         (c.representant_distrib?', représenté par '+esc(c.representant_distrib):'')+'.</p>'+
       '<h3>Article 1 – Objet et nature juridique</h3>'+

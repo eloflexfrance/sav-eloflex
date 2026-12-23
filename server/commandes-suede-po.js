@@ -14,8 +14,8 @@ const CC_SAV = 'sav@eloflex.fr';
 const VALIDATEURS_DEFAUT = 'brice, lyes, frederic, olivier';
 const ACCES_ECLATES_DEFAUT = 'brice, frederic, lyes, linnea, olivier';
 const ADR_LAGORD = 'Éloflex France\n41 rue des Maraichers\n17140 LAGORD';
-// Livraison à Paris : coordonnées fixes (e-mail : info@ et/ou sav@, au choix dans le bon)
-const PRESET_PARIS = { nom: 'ELOFLEX FRANCE', contact: '', adresse: '102 AVENUE DES CHAMPS ELYSEES\n75008 PARIS', pays: 'France', tel: '+33 9 67 66 51 29', email: 'info@eloflex.fr' };
+// Livraison à Malakoff (code interne « paris ») : coordonnées fixes (e-mail : info@ et/ou sav@, au choix dans le bon)
+const PRESET_PARIS = { nom: 'ELOFLEX FRANCE', contact: '', adresse: '40 AVENUE AUGUSTIN DUMONT\n92240 MALAKOFF', pays: 'France', tel: '+33 9 67 66 51 29', email: 'info@eloflex.fr' };
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 // Fauteuils : modèle → référence du pantographe (joystick mount swing-away) gauche
 const EAN_MODELES = { '7350006080067': 'L', '7350006080531': 'P', '7350006080616': 'D2', '7350006080623': 'X', '7350006080685': 'F', '7350006080852': 'H',
@@ -178,6 +178,17 @@ async function assurerCorresp(db) {
       WHERE UPPER(ref_pennylane) LIKE '%-O%' AND (refs_suede LIKE '%7350006084683%' OR refs_suede LIKE '%7350006084690%')`);
     await setParam(db, 'suede_corresp_fix_easeone', new Date().toISOString());
   }
+  // Déménagement (déc. 2026) : plus aucune mention de l'ancienne adresse des Champs-Élysées.
+  // Bons de commande Suède pas encore envoyés + adresse mémorisée des transferts de stock → Malakoff.
+  const dem = await db.get(`SELECT valeur FROM parametres WHERE cle='adresse_malakoff_2026'`).catch(() => null);
+  if (!dem) {
+    try { await db.run(`UPDATE commandes_suede SET livraison_adresse=$1 WHERE livraison_adresse ILIKE '%champs%' AND COALESCE(etape,'') IN ('', 'brouillon', 'validee', 'modification')`,
+      ['40 AVENUE AUGUSTIN DUMONT\n92240 MALAKOFF']); } catch (_) {}
+    try { await db.run(`UPDATE parametres SET valeur=$1 WHERE cle='transfert_adresse_paris' AND valeur ILIKE '%champs%'`,
+      ['Eloflex France\n40 Avenue Augustin Dumont\n92240 Malakoff']); } catch (_) {}
+    try { await db.run(`DELETE FROM parametres WHERE cle LIKE 'po_suede_livraison_%' AND valeur ILIKE '%champs%'`); } catch (_) {}
+    await setParam(db, 'adresse_malakoff_2026', new Date().toISOString());
+  }
   _corrOk = true;
 }
 const refsPropres = v => String(v || '').split('+').map(x => x.trim().toUpperCase()).filter(Boolean).join(' + ');
@@ -295,6 +306,7 @@ module.exports = function monterPO(router, { db, adminOrOp, envoyerEmailPret, SI
   router.get('/commandes-suede-po/config', async (req, res) => {
     try {
       await assurer(db);
+      try { await assurerCorresp(db); } catch (_) {}   // corrections ponctuelles (dont adresse Malakoff)
       const liste = await listeValidateurs(db);
       const users = await db.all(`SELECT nom, email FROM users WHERE actif IS NOT FALSE ORDER BY nom`);
       const preset = async (type, adrDefaut) => {
@@ -370,7 +382,7 @@ module.exports = function monterPO(router, { db, adminOrOp, envoyerEmailPret, SI
         if (cs.etape === 'validee') { revalider = true; await pg.query(`UPDATE commandes_suede SET etape='brouillon', valide_par=NULL, valide_le=NULL WHERE id=$1`, [id]); }
       } else {
         numero = await prochainNumero(db); nouveau = true;
-        // Nouveau bon vierge : livraison à Paris par défaut
+        // Nouveau bon vierge : livraison à Malakoff par défaut
         const p = PRESET_PARIS;
         const { rows: [cs] } = await pg.query(`INSERT INTO commandes_suede (numero_bc, fournisseur, statut, etape, cree_par, date_commande, livraison_type,
             livraison_nom, livraison_contact, livraison_adresse, livraison_pays, livraison_tel, livraison_email, afficher_prix)

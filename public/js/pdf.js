@@ -157,14 +157,14 @@ const PDF = {
     doc.setFontSize(15); doc.setFont('helvetica','bold'); doc.setTextColor(31,92,140);
     doc.text('BON DE PRÊT — FAUTEUIL ROULANT ÉLECTRIQUE', 105, y, { align:'center' }); y += 5;
     doc.setFontSize(9); doc.setFont('helvetica','italic'); doc.setTextColor(110,110,110);
-    doc.text('ELOFLEX SAS — Offre de prêt / essai (non valable sur les accessoires)', 105, y, { align:'center' });
+    doc.text('ELOFLEX FRANCE SAS — Offre de prêt / essai (non valable sur les accessoires)', 105, y, { align:'center' });
     doc.setDrawColor(31,92,140); doc.setLineWidth(0.5); y += 3; doc.line(L, y, R, y); y += 8;
     doc.setTextColor(0,0,0);
     const band = (txt) => { doc.setFillColor(31,92,140); doc.rect(L, y-4, W, 6, 'F'); doc.setTextColor(255,255,255); doc.setFontSize(10); doc.setFont('helvetica','bold'); doc.text(txt, L+2, y); doc.setTextColor(0,0,0); y += 7; };
     const line2 = (label, val) => { doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.text(label, L, y); doc.setFont('helvetica','normal'); doc.text(String(val||'—'), L+52, y); y += 5.5; };
 
     band('1 · PARTIES');
-    doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.text('Prêteur : ', L, y); doc.setFont('helvetica','normal'); doc.text('ELOFLEX SAS', L+22, y); y += 5.5;
+    doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.text('Prêteur : ', L, y); doc.setFont('helvetica','normal'); doc.text('ELOFLEX FRANCE SAS', L+22, y); y += 5.5;
     line2('Distributeur', p.distributeur_nom || p.client_nom_actuel || '—');
     line2('Adresse', p.adresse || '—');
     line2('Contact', [p.contact, (window.fmtTel?window.fmtTel(p.tel):p.tel), p.email].filter(Boolean).join(' — ') || '—');
@@ -260,7 +260,7 @@ const PDF = {
     band('6 · SIGNATURES');
     const colW = W/2 - 3;
     const yTop = y;
-    doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.text('ELOFLEX SAS', L, y+4);
+    doc.setFontSize(9); doc.setFont('helvetica','bold'); doc.text('ELOFLEX FRANCE SAS', L, y+4);
     var _eloNom = p.signataire_eloflex || (window.CURRENT_USER && window.CURRENT_USER.nom) || '';
     var _eloDate = p.eloflex_date ? this.fd((''+p.eloflex_date).slice(0,10)) : this.fd((new Date()).toISOString().slice(0,10));
     doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.text('Nom : ' + _eloNom, L, y+11);
@@ -297,7 +297,8 @@ const PDF = {
     const piedDePage = () => {
       const n = doc.getNumberOfPages();
       for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setFont('helvetica','normal'); doc.setTextColor(130,130,130);
-        doc.text(T(`ELOFLEX FRANCE - 102 avenue des Champs Elysees - 75008 Paris - France - info@eloflex.fr - +33 9 67 66 51 29`), L, 288);
+        doc.text(T(`Eloflex France SAS - 40 Avenue Augustin Dumont - 92240 Malakoff - France - Tel. +33 9 67 66 51 29 - info@eloflex.fr - www.eloflex.fr`), L, 284.5);
+        doc.text(T(`EUID FR7501.100749134 - SIREN 100 749 134 - SIRET 10074913400027 - R.C.S Paris - VAT FR70100749134`), L, 288);
         doc.text(`${T(cs.numero_bc || '')} - page ${i}/${n}`, R, 288, { align:'right' }); }
       doc.setTextColor(0,0,0);
     };
@@ -317,7 +318,7 @@ const PDF = {
         doc.splitTextToSize(T(t), w).forEach(tt => { doc.text(tt, x, yy); yy += 4.6; }); });
       return yy;
     };
-    const y1 = bloc(L, 'BUYER', ['ELOFLEX FRANCE', '102 AVENUE DES CHAMPS ELYSEES', '75008 PARIS - France', 'info@eloflex.fr', '+33 9 67 66 51 29'], 85);
+    const y1 = bloc(L, 'BUYER', ['ELOFLEX FRANCE SAS', '40 AVENUE AUGUSTIN DUMONT', '92240 MALAKOFF - France', 'VAT FR70100749134', 'info@eloflex.fr', '+33 9 67 66 51 29'], 85);
     const y2 = bloc(110, 'SUPPLIER', ['Eloflex AB', 'Sweden', 'order@eloflex.se'], 85);
     y = Math.max(y1, y2) + 4;
 
@@ -454,7 +455,7 @@ const PDF = {
     // Parties
     doc.setFont('helvetica','bold'); doc.setFontSize(9);
     doc.text('ENTRE LES SOUSSIGNÉS :', L, y); y += 5;
-    para("ELOFLEX SAS, ci-après dénommée « ELOFLEX » ou « le Prêteur »" + (c.representant_eloflex ? ', représentée par ' + c.representant_eloflex : '') + '.');
+    para("ELOFLEX FRANCE SAS, 40 Avenue Augustin Dumont, 92240 Malakoff, SIREN 100 749 134, ci-après dénommée « ELOFLEX » ou « le Prêteur »" + (c.representant_eloflex ? ', représentée par ' + c.representant_eloflex : '') + '.');
     para("ET " + (c.distributeur_nom || c.client_nom_actuel || '……………………………') + ", distributeur, ci-après dénommé « l'Emprunteur »"
       + (c.siege_distrib ? ', dont le siège social est situé ' + c.siege_distrib : '')
       + (c.siret_distrib ? ' (' + (String(c.siret_distrib).replace(/\s+/g,'').length === 9 ? 'SIREN' : 'SIRET') + ' : ' + c.siret_distrib + ')' : '')
@@ -545,7 +546,7 @@ const PDF = {
 
     const colW = W/2 - 3; const yTop = y;
     doc.setFont('helvetica','bold'); doc.setFontSize(9);
-    doc.text('LE PRÊTEUR — ELOFLEX SAS', L, y+5);
+    doc.text('LE PRÊTEUR — ELOFLEX FRANCE SAS', L, y+5);
     var _ccNom = c.representant_eloflex || c.signataire_eloflex || '';
     var _ccDate = c.eloflex_date ? this.fd((''+c.eloflex_date).slice(0,10)) : this.fd((new Date()).toISOString().slice(0,10));
     doc.setFont('helvetica','normal'); doc.setFontSize(8);

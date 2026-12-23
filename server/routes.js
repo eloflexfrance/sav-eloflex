@@ -7615,8 +7615,19 @@ function memeEntite(a, b) {
 }
 
 // Route: données carte (points + rattachement aux commandes)
+// Points en double (même fiche, même réseau, même position) — ex. MORYN MEDICAL affiché deux fois :
+// on garde le plus ancien, sauf si le doublon porte une note ou une zone différente. Une fois par démarrage.
+let _carteDoublonsOk = false;
 router.get('/carte/points', requireAuth, async (req, res) => {
   try {
+    if (!_carteDoublonsOk) {
+      _carteDoublonsOk = true;
+      await db.run(`DELETE FROM distributeurs_carte a USING distributeurs_carte b
+        WHERE a.client_id IS NOT NULL AND a.client_id = b.client_id AND a.id > b.id
+          AND a.reseau IS NOT DISTINCT FROM b.reseau AND a.lat IS NOT DISTINCT FROM b.lat AND a.lng IS NOT DISTINCT FROM b.lng
+          AND (COALESCE(a.note_interne,'') = '' OR a.note_interne IS NOT DISTINCT FROM b.note_interne)
+          AND (COALESCE(a.zone_chalandise,'') = '' OR a.zone_chalandise IS NOT DISTINCT FROM b.zone_chalandise)`).catch(() => {});
+    }
     const annee = req.query.annee ? parseInt(req.query.annee) : new Date().getFullYear();
     const points = await db.all('SELECT * FROM distributeurs_carte ORDER BY reseau, nom');
     // Priorité (T1/T2/T3) par client, pour l'afficher/filtrer sur la carte

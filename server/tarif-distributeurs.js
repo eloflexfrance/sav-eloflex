@@ -87,6 +87,29 @@ async function emplacements(db, inclus) {
   return out;
 }
 
+// Mentions légales (déménagement du siège à Malakoff, déc. 2026) : appliquées une fois au tarif en base,
+// partout où l'ancienne adresse ou l'ancien pied des conditions apparaissent.
+const PIED_LEGAL = ['Eloflex France SAS – 40 Avenue Augustin Dumont – 92240 Malakoff – Tél. : 09 67 66 51 29 - Mail : info@eloflex.fr - www.eloflex.fr',
+  'EUID : FR7501.100749134 – N° Siren - 100 749 134 – N° Siret : 10074913400027 – Immatriculation au R.C.S Paris – TVA intracommunautaire : FR70100749134'];
+const ANCIENNE_ADR = /102,? avenue des Champs[ -][EÉ]lys[ée]es[\s,–—-]*75008\s*(Paris|PARIS)/gi;
+function majMentionsLegales(d) {
+  let change = false;
+  const fix = o => {
+    if (Array.isArray(o)) return o.map(fix);
+    if (o && typeof o === 'object') { for (const k of Object.keys(o)) o[k] = fix(o[k]); return o; }
+    if (typeof o === 'string') {
+      const n = o.replace(/Siège social : 102 avenue des Champs[^\n]*\nN° Siren[^\n]*FR70100749134/g, PIED_LEGAL.join('\n'))
+        .replace(ANCIENNE_ADR, '40 Avenue Augustin Dumont - 92240 Malakoff');
+      if (n !== o) change = true;
+      return n;
+    }
+    return o;
+  };
+  fix(d);
+  if (Array.isArray(d.cgv_pied) && d.cgv_pied.some(l => /Siren|Siège social/i.test(l)) && d.cgv_pied.join('\n') !== PIED_LEGAL.join('\n')) { d.cgv_pied = PIED_LEGAL.slice(); change = true; }
+  return change;
+}
+
 module.exports = function monterTarif(router, { db, adminOnly }) {
   router.get('/tarif', async (req, res) => {
     try {
@@ -94,6 +117,7 @@ module.exports = function monterTarif(router, { db, adminOnly }) {
       const t = await db.get('SELECT id, nom, edition, data, created_at FROM tarifs WHERE actif ORDER BY id DESC LIMIT 1');
       if (!t) return res.status(404).json({ error: 'Aucun tarif chargé' });
       const d = typeof t.data === 'string' ? JSON.parse(t.data) : t.data;
+      if (majMentionsLegales(d)) await db.run('UPDATE tarifs SET data=$1 WHERE id=$2', [JSON.stringify(d), t.id]);   // une seule fois
       // CGV mises en forme (sections, paragraphes, listes) : reprises du fichier si le tarif en base est plus ancien
       // Fiches de mesure (FDM) : accessoires compatibles par modèle, équipements de série à choisir
       if (!d.fdm) { const f = initial(); if (f && f.fdm) d.fdm = f.fdm; }

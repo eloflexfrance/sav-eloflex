@@ -163,7 +163,7 @@ async function renderEdition(ttl, c, a) {
       </div>
       <div class="card" style="padding:14px 16px">
         <div class="section-title"><i class="ti ti-map-pin"></i>${_T('Adresse de livraison')}</div>
-        <div style="margin-bottom:8px">${radio('lagord', 'Lagord')}${radio('paris', 'Paris')}${radio('distributeur', 'Distributeur / client')}${radio('autre', 'Autre')}</div>
+        <div style="margin-bottom:8px">${radio('lagord', 'Lagord')}${radio('paris', 'Malakoff')}${radio('distributeur', 'Distributeur / client')}${radio('autre', 'Autre')}</div>
         <div id="cs-dist-zone" style="position:relative;margin-bottom:8px;${typ === 'distributeur' && editable ? '' : 'display:none'}">
           <input class="form-input" id="cs-dist-q" placeholder="${_T('Rechercher le distributeur / client…')}" oninput="csChercherClient(this.value)" autocomplete="off">
           <div id="cs-dist-sug" style="position:absolute;left:0;right:0;top:100%;background:#fff;border:0.5px solid var(--border);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.12);z-index:50;max-height:220px;overflow:auto;display:none"></div>

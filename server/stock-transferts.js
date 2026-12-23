@@ -61,7 +61,7 @@ module.exports = function monterTransferts(router, { db }) {
         FROM stock_transferts t ORDER BY t.created_at DESC, t.id DESC LIMIT 300`);
       res.json({ transferts: rows, adresses: {
         lagord: await param(db, 'transfert_adresse_lagord', ADR_LAGORD),
-        paris: await param(db, 'transfert_adresse_paris', 'Éloflex France — Paris\n'),
+        paris: await param(db, 'transfert_adresse_paris', 'Eloflex France\n40 Avenue Augustin Dumont\n92240 Malakoff'),
         contact_paris: await param(db, 'transfert_contact_paris', ''),
       } });
     } catch (e) { res.status(500).json({ error: e.message }); }
