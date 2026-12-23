@@ -298,7 +298,7 @@ const PDF = {
       const n = doc.getNumberOfPages();
       for (let i = 1; i <= n; i++) { doc.setPage(i); doc.setFontSize(7.5); doc.setFont('helvetica','normal'); doc.setTextColor(130,130,130);
         doc.text(T(`Eloflex France SAS - 40 Avenue Augustin Dumont - 92240 Malakoff - France - Tel. +33 9 67 66 51 29 - info@eloflex.fr - www.eloflex.fr`), L, 284.5);
-        doc.text(T(`EUID FR7501.100749134 - SIREN 100 749 134 - SIRET 10074913400027 - R.C.S Paris - VAT FR70100749134`), L, 288);
+        doc.text(T(`EUID FR7501.100749134 - SIREN 100 749 134 - SIRET 10074913400027 - R.C.S Nanterre - VAT FR70100749134`), L, 288);
         doc.text(`${T(cs.numero_bc || '')} - page ${i}/${n}`, R, 288, { align:'right' }); }
       doc.setTextColor(0,0,0);
     };

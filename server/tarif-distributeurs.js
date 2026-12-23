@@ -90,7 +90,7 @@ async function emplacements(db, inclus) {
 // Mentions légales (déménagement du siège à Malakoff, déc. 2026) : appliquées une fois au tarif en base,
 // partout où l'ancienne adresse ou l'ancien pied des conditions apparaissent.
 const PIED_LEGAL = ['Eloflex France SAS – 40 Avenue Augustin Dumont – 92240 Malakoff – Tél. : 09 67 66 51 29 - Mail : info@eloflex.fr - www.eloflex.fr',
-  'EUID : FR7501.100749134 – N° Siren - 100 749 134 – N° Siret : 10074913400027 – Immatriculation au R.C.S Paris – TVA intracommunautaire : FR70100749134'];
+  'EUID : FR7501.100749134 – N° Siren - 100 749 134 – N° Siret : 10074913400027 – Immatriculation au R.C.S Nanterre – TVA intracommunautaire : FR70100749134'];
 const ANCIENNE_ADR = /102,? avenue des Champs[ -][EÉ]lys[ée]es[\s,–—-]*75008\s*(Paris|PARIS)/gi;
 function majMentionsLegales(d) {
   let change = false;
@@ -99,14 +99,15 @@ function majMentionsLegales(d) {
     if (o && typeof o === 'object') { for (const k of Object.keys(o)) o[k] = fix(o[k]); return o; }
     if (typeof o === 'string') {
       const n = o.replace(/Siège social : 102 avenue des Champs[^\n]*\nN° Siren[^\n]*FR70100749134/g, PIED_LEGAL.join('\n'))
-        .replace(ANCIENNE_ADR, '40 Avenue Augustin Dumont - 92240 Malakoff');
+        .replace(ANCIENNE_ADR, '40 Avenue Augustin Dumont - 92240 Malakoff')
+        .replace(/R\.C\.S Paris/g, 'R.C.S Nanterre');   // siège à Malakoff : greffe de Nanterre
       if (n !== o) change = true;
       return n;
     }
     return o;
   };
   fix(d);
-  if (Array.isArray(d.cgv_pied) && d.cgv_pied.some(l => /Siren|Siège social/i.test(l)) && d.cgv_pied.join('\n') !== PIED_LEGAL.join('\n')) { d.cgv_pied = PIED_LEGAL.slice(); change = true; }
+  if (Array.isArray(d.cgv_pied) && d.cgv_pied.some(l => /Siren|Siège social|R\.C\.S Paris/i.test(l)) && d.cgv_pied.join('\n') !== PIED_LEGAL.join('\n')) { d.cgv_pied = PIED_LEGAL.slice(); change = true; }
   return change;
 }
 
