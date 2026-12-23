@@ -42,11 +42,16 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
     const L = Array.isArray(r.lignes_bdc) ? r.lignes_bdc : [];
     const out = [];
     if (L.length) {
+      // Une ligne est un fauteuil si sa référence / désignation l'indique, ou si elle figure dans la case Modèle
+      const nz = x => String(x || '').toLowerCase().replace(/\s*x\s*\d+\s*$/, '').replace(/\s+/g, ' ').trim();
+      const mods = decouper(r.modele).map(nz);
       for (const l of L) {
-        const d = String(l.d || '').trim(); if (!d || FRAIS.test(d)) continue;
-        out.push({ type: estChaise(l.r, d) ? 'fauteuil' : 'accessoire', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 });
+        const d = String(l.d || '').trim(); if (!d) continue;
+        if (FRAIS.test(d)) { out.push({ type: 'frais', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 }); continue; }   // conservées, non affichées
+        out.push({ type: (estChaise(l.r, d) || mods.includes(nz(d))) ? 'fauteuil' : 'accessoire', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 });
       }
-      if (out.length) return out;
+      if (out.some(a => a.type !== 'frais')) return out;
+      out.length = 0;
     }
     const mods = decouper(r.modele);
     mods.forEach((m, i) => { const a = lireQte(m, i === 0 && mods.length === 1 ? (parseInt(r.quantite) || 1) : 1);
@@ -54,7 +59,7 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
     decouper(r.accessoire).forEach(x => { const a = lireQte(x, 1); if (a.designation) out.push({ type: 'accessoire', designation: a.designation, quantite: a.quantite }); });
     return out;
   };
-  const avecStatut = r => { const o = { ...r, statut_calc: statutCommande(r), articles: articlesDe(r) }; delete o.lignes_bdc; return o; };
+  const avecStatut = r => { const o = { ...r, statut_calc: statutCommande(r), articles: articlesDe(r), a_lignes: Array.isArray(r.lignes_bdc) && r.lignes_bdc.length > 0 }; delete o.lignes_bdc; return o; };
 
   // Années disponibles (onglets en bas, comme les feuilles du fichier Excel)
   router.get('/commandes-tableur/annees', async (req, res) => {
@@ -116,7 +121,8 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
       if (!fiche && r.distributeur) fiche = await db.get('SELECT id, nom FROM clients WHERE LOWER(TRIM(nom))=LOWER(TRIM($1)) ORDER BY id LIMIT 1', [r.distributeur]);
       res.json({ configured: true, found: true, numero: r.numero, distributeur: r.distributeur, pl_customer_id: r.pl_customer_id,
         client: r.client || null, fiche, modele, accessoire, demo: !!(r.est_pret || r.modele_demo) && fauteuils.length > 0,
-        fauteuil: fauteuils.length > 0, nb_lignes: lignes.length });
+        fauteuil: fauteuils.length > 0, nb_lignes: lignes.length,
+        lignes: lignes.map(l => ({ designation: String(l.designation || '').trim(), reference: l.reference || '', quantite: parseInt(l.quantite) || 1 })) });
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
@@ -283,6 +289,29 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
       const seules = cmds.filter(c => !pris.has(c.id)).map(c => ({ id: c.id, bdc: c.bdc, distributeur: c.distributeur_nom, date_commande: c.date_commande }));
       res.json({ annee, feuille: nomFeuille, lignes_excel: lignesXl.length, commandes_appli: cmds.length,
         rapprochees: lignesXl.length - absentes.length, identiques, completer, differents, absentes, seules_appli: seules });
+    } catch (e) { res.status(500).json({ error: e.message }); }
+  });
+
+  // ── Devis / bons de commande Pennylane à importer (liste synchronisée dans la table devis) ──
+  // Lecture seule : l'import lui-même passe par la recherche du n° dans Pennylane puis POST /commandes.
+  router.get('/commandes-tableur/devis-pennylane', async (req, res) => {
+    try {
+      const annee = parseInt(req.query.annee) || new Date().getFullYear();
+      const rows = await db.all(`SELECT id, numero, distributeur_nom, date_devis, montant, statut, doc_type, lignes FROM devis
+        WHERE COALESCE(source,'')='pennylane' AND LEFT(COALESCE(date_devis,''),4)=$1 ORDER BY date_devis DESC, id DESC`, [String(annee)]);
+      const cmds = await db.all(`SELECT id, bdc FROM commandes WHERE COALESCE(bdc,'')<>''`);
+      const parJ = {}; cmds.forEach(c => jetons(c.bdc).forEach(t => { if (!parJ[t]) parJ[t] = c.id; }));
+      const clients = await db.all(`SELECT id, nom FROM clients`);
+      const fiches = new Set(clients.map(c => nomCourt(c.nom)).filter(Boolean));
+      const FR = /frais|\bport\b|livraison|exp[ée]dition|transport|shipping|\benvoi\b|remise|offert/i;
+      res.json(rows.map(d => {
+        let L = d.lignes; if (typeof L === 'string') { try { L = JSON.parse(L); } catch (_) { L = []; } }
+        const contenu = (Array.isArray(L) ? L : []).filter(l => l && l.nom && !FR.test(l.nom)).map(l => `${l.nom}${(parseInt(l.qte) || 1) > 1 ? ' ×' + l.qte : ''}`);
+        const cmd = jetons(d.numero).map(t => parJ[t]).find(Boolean) || null;
+        return { id: d.id, numero: d.numero, type: d.doc_type === 'bdc' ? 'BDC' : 'Devis', date: String(d.date_devis || '').slice(0, 10),
+          distributeur: d.distributeur_nom, montant: d.montant != null ? Number(d.montant) : null, statut: d.statut,
+          contenu, commande_id: cmd, fiche_connue: fiches.has(nomCourt(d.distributeur_nom)) };
+      }));
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
 };

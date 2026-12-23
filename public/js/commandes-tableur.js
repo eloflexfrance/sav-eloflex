@@ -27,8 +27,7 @@ const COLS = [
   { k:'adresse',         l:'Adresse',      w:250, ro:true, aide:'Adresse de la fiche distributeur — en rouge : livraison à une adresse inhabituelle (patient)' },
   { k:'client_tel',      l:'Téléphone',    w:118, ro:true, aide:'Fiche distributeur' },
   { k:'client_email',    l:'Email',        w:200, ro:true, aide:'Fiche distributeur' },
-  { k:'modele',          l:'Modèle',       w:96,  bande:'vert' },
-  { k:'accessoire',      l:'Accessoire',   w:190, bande:'vert' },
+  { k:'articles',        l:'Fauteuil / accessoires', w:330, bande:'vert', type:'articles', aide:'Un article par ligne : fauteuil en bleu, accessoires en gris, avec la quantité. Double-clic ou Entrée pour modifier.' },
   { k:'bdc',             l:'Bdc',          w:100, bande:'bleu', mono:true },
   { k:'date_commande',   l:'Date',         w:90,  bande:'bleu', type:'date' },
   { k:'vf_order_id',     l:'Order',        w:76,  bande:'bleu' },
@@ -59,6 +58,13 @@ const largeur = c => CT.largeurs[c.k] || Math.round(c.w * 1.15);   // police agr
 const actif = () => STATE.view === 'commandes-tableur';
 
 // ── Valeurs affichées ──────────────────────────────────────────────
+function articlesVisibles(r){
+  return ((r && r.articles) || []).filter(a => a.type !== 'frais').slice().sort((a, b) => (a.type === 'fauteuil' ? 0 : 1) - (b.type === 'fauteuil' ? 0 : 1));
+}
+function htmlArticles(liste, demo){
+  return liste.map(a => { const f = a.type === 'fauteuil';
+    return `<div class="ct-a ${f ? 'f' : 'a'}" title="${_e((f ? _T('Fauteuil') : _T('Accessoire')) + ' : ' + a.designation + ' ×' + (a.quantite || 1) + (a.reference ? ' — ' + a.reference : ''))}"><i class="ti ${f ? 'ti-wheelchair' : 'ti-tool'}"></i><span class="ct-ad">${_e(a.designation)}${f && demo ? ' <span class="ct-demo-tag">' + _T('démo') + '</span>' : ''}</span><b class="ct-aq">×${_e(a.quantite || 1)}</b></div>`; }).join('');
+}
 function dateFr(v){ const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : (v || ''); }
 function brut(r, c){
   switch (c.k) {
@@ -69,6 +75,7 @@ function brut(r, c){
     case 'statut': return r.statut_calc || r.statut || '';
     case 'date_commande': case 'date_livraison': return dateFr(r[c.k]);
     case 'demo_duree': return estDemo(r) ? `${[1, 3, 6].includes(+r.demo_duree_mois) ? +r.demo_duree_mois : 1} mois` : '';
+    case 'articles': return articlesVisibles(r).map(a => `${a.designation} ×${a.quantite || 1}`).join(', ');
     default: return r[c.k] == null ? '' : String(r[c.k]);
   }
 }
@@ -87,6 +94,7 @@ function styleCellule(r, c){
   return st.join(';');
 }
 function htmlCellule(r, c){
+  if (c.k === 'articles') return htmlArticles(articlesVisibles(r), estDemo(r));
   if (c.k === 'statut') {
     const s = r.statut_calc || '';
     const cls = (typeof cmdStatutClass === 'function') ? cmdStatutClass(s) : '';
@@ -115,7 +123,7 @@ async function renderCommandesTableur(ttl, c, a){
   ttl.textContent = _T('Test suivi commandes');
   a.innerHTML = `<span id="ct-maj" style="font-size:12px;color:var(--text3);margin-right:6px"></span>
     <button class="btn sm" onclick="ctLegende()"><i class="ti ti-palette"></i>${_T('Légende')}</button>
-    <button class="btn sm" id="ct-btn-art" onclick="ctBasculerArticles()" title="${_T('Afficher ou masquer le détail des articles (fauteuils, accessoires, quantités) sous chaque commande')}"><i class="ti ti-list-details"></i>${CT.articles ? _T('Masquer les articles') : _T('Détail des articles')}</button>
+    <button class="btn sm primary" onclick="ctDevisPennylane()" title="${_T('Créer des commandes à partir des devis et bons de commande Pennylane')}"><i class="ti ti-file-import"></i>${_T('Importer devis Pennylane')}</button>
     <button class="btn sm" onclick="ctRapprocherExcel()" title="${_T('Comparer avec le fichier Excel de l’équipe et reporter ce qui manque')}"><i class="ti ti-arrows-diff"></i>${_T('Rapprocher mon Excel')}</button>
     <button class="btn sm success" onclick="API.exportExcel('commandes',{annee:${CT.annee}})"><i class="ti ti-file-spreadsheet"></i>Excel</button>
     <button class="btn sm" onclick="setView('commandes')" title="${_T('Revenir au Suivi commandes habituel')}"><i class="ti ti-list"></i>${_T('Vue classique')}</button>
@@ -164,6 +172,13 @@ async function renderCommandesTableur(ttl, c, a){
       #ct-tbl td input.ct-ed,#ct-tbl td select.ct-ed{width:100%;height:30px;box-sizing:border-box;border:none;outline:none;font:inherit;padding:0 2px;background:#fff;color:#111}
       #ct-tbl .ct-res{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}
       #ct-tbl th .ct-h{display:flex;align-items:center;gap:3px;cursor:pointer}
+      #ct-tbl td.ct-art-c{white-space:normal;vertical-align:top;padding:4px 8px;height:auto}
+      #ct-tbl .ct-a{display:flex;align-items:baseline;gap:6px;line-height:1.4}
+      #ct-tbl .ct-a i{font-size:15px;flex:none} #ct-tbl .ct-a.f i{color:#1d4ed8} #ct-tbl .ct-a.a i{color:#9ca3af}
+      #ct-tbl .ct-a .ct-ad{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      #ct-tbl .ct-a.f .ct-ad{font-weight:700;color:#1e3a8a} body.dark #ct-tbl .ct-a.f .ct-ad{color:#93c5fd}
+      #ct-tbl .ct-a .ct-aq{flex:none;color:#b45309} #ct-tbl .ct-a.f .ct-aq{color:#1d4ed8}
+      #ct-tbl .ct-demo-tag{font-size:11px;font-weight:700;color:#0369a1;background:#e0f2fe;border-radius:4px;padding:0 4px;margin-left:3px}
       #ct-tbl tr.ct-sub td{height:auto;padding:0;border-bottom:1px solid rgba(0,0,0,.05);overflow:visible;cursor:default;background:#fafbfc}
       #ct-tbl tr.ct-sub td.ct-fig{background:#fafbfc}
       #ct-tbl tr.ct-sub-der td{border-bottom:1px solid rgba(0,0,0,.14)}
@@ -261,37 +276,8 @@ function ctConstruire(){
 }
 function ligneHtml(r, idx){
   const cls = [(r.modele_demo || r.type_fauteuil_demo) ? 'ct-demo' : '', ['Annulé', 'Avoir'].includes(r.statut_calc) ? 'ct-annule' : ''].join(' ');
-  const arts = r.articles || [];
-  const ouvert = CT.articles && arts.length && !CT.replies.has(r.id);
-  const tog = arts.length ? `<button class="ct-tog" title="${ouvert ? _T('Replier les articles') : _T('Voir les articles')} (${arts.length})" onclick="event.stopPropagation();ctReplier(${r.id})">${ouvert ? '▾' : '▸'}</button>` : '<span style="display:inline-block;width:20px"></span>';
-  return `<tr data-i="${idx}" data-id="${r.id}" class="${cls}"><td class="ct-fig" style="left:0;text-align:center;padding:0;white-space:nowrap">${tog}<button class="btn sm" style="padding:2px 6px;font-size:12.5px" title="${_T('Ouvrir la fiche complète (Pennylane, expédition, notes…)')}${r.notes_count ? ' — ' + r.notes_count + ' note(s)' : ''}" onclick="ctFiche(${r.id})"><i class="ti ti-external-link"></i>${r.notes_count ? '<sup style="font-size:9px">' + r.notes_count + '</sup>' : ''}</button><button class="ct-suppr${CT._doublons && CT._doublons.has(r.id) ? ' ct-dbl' : ''}" title="${CT._doublons && CT._doublons.has(r.id) ? _T('Doublon possible (même Bdc) — ') : ''}${_T('Supprimer cette ligne')}" onclick="ctSupprimer(${r.id})"><i class="ti ti-trash"></i></button></td>${
-    COLS.map((c, j) => `<td data-c="${j}" class="${j < NB_FIGEES ? 'ct-fig ' : ''}${c.ro ? 'ct-ro' : ''}" style="${j < NB_FIGEES ? 'left:' + _gauche(j) + 'px;' : ''}${styleCellule(r, c)}" title="${_e(brut(r, c))}">${htmlCellule(r, c)}</td>`).join('')}</tr>${ouvert ? sousLignes(r) : ''}`;
-}
-// Une sous-ligne par article : fauteuil (bleu) ou accessoire (gris), avec sa quantité
-function sousLignes(r){
-  const arts = (r.articles || []).slice().sort((a, b) => (a.type === 'fauteuil' ? 0 : 1) - (b.type === 'fauteuil' ? 0 : 1));
-  const demo = estDemo(r);
-  return arts.map((a, i) => `<tr class="ct-sub${i === arts.length - 1 ? ' ct-sub-der' : ''}" data-pid="${r.id}" ondblclick="ctFiche(${r.id})" title="${_T('Double-clic : ouvrir la fiche complète')}">
-    <td class="ct-fig" style="left:0"></td><td colspan="${COLS.length}"><div class="ct-art ${a.type === 'fauteuil' ? 'f' : 'a'}">
-      <i class="ti ${a.type === 'fauteuil' ? 'ti-wheelchair' : 'ti-tool'} ct-ico" style="font-size:18px"></i>
-      <span class="ct-type">${a.type === 'fauteuil' ? _T('Fauteuil') + (demo ? ' · ' + _T('démo') : '') : _T('Accessoire')}</span>
-      <span class="ct-des" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_e(a.designation)}">${_e(a.designation)}</span>
-      <span class="ct-q">×${_e(a.quantite || 1)}</span>
-      <span class="ct-ref">${_e(a.reference || '')}</span></div></td></tr>`).join('');
-}
-function ctReplier(id){
-  if (!CT.articles) { CT.articles = true; CT.replies = new Set(CT.rows.map(x => x.id)); try { localStorage.setItem('ct_articles', '1'); } catch (_) {} }
-  if (CT.replies.has(id)) CT.replies.delete(id); else CT.replies.add(id);
-  const i = CT.vue.findIndex(x => x.id === id); if (i >= 0) majLigne(CT.vue[i]);
-  ctMontrerSel(false); ctBoutonArticles();
-}
-function ctBasculerArticles(){
-  CT.articles = !CT.articles; CT.replies = new Set();
-  try { localStorage.setItem('ct_articles', CT.articles ? '1' : '0'); } catch (_) {}
-  ctCorps(); ctBoutonArticles();
-}
-function ctBoutonArticles(){
-  const b = $('ct-btn-art'); if (b) b.innerHTML = `<i class="ti ti-list-details"></i>${CT.articles ? _T('Masquer les articles') : _T('Détail des articles')}`;
+  return `<tr data-i="${idx}" data-id="${r.id}" class="${cls}"><td class="ct-fig" style="left:0;text-align:center;padding:0;white-space:nowrap"><button class="btn sm" style="padding:2px 6px;font-size:12.5px" title="${_T('Ouvrir la fiche complète (Pennylane, expédition, notes…)')}${r.notes_count ? ' — ' + r.notes_count + ' note(s)' : ''}" onclick="ctFiche(${r.id})"><i class="ti ti-external-link"></i>${r.notes_count ? '<sup style="font-size:9px">' + r.notes_count + '</sup>' : ''}</button><button class="ct-suppr${CT._doublons && CT._doublons.has(r.id) ? ' ct-dbl' : ''}" title="${CT._doublons && CT._doublons.has(r.id) ? _T('Doublon possible (même Bdc) — ') : ''}${_T('Supprimer cette ligne')}" onclick="ctSupprimer(${r.id})"><i class="ti ti-trash"></i></button></td>${
+    COLS.map((c, j) => `<td data-c="${j}" class="${j < NB_FIGEES ? 'ct-fig ' : ''}${c.ro ? 'ct-ro' : ''}${c.type === 'articles' ? ' ct-art-c' : ''}" style="${j < NB_FIGEES ? 'left:' + _gauche(j) + 'px;' : ''}${styleCellule(r, c)}"${c.type === 'articles' ? '' : ` title="${_e(brut(r, c))}"`}>${htmlCellule(r, c)}</td>`).join('')}</tr>`;
 }
 function ctCorps(){
   const b = $('ct-body'); if (!b) return;
@@ -299,7 +285,8 @@ function ctCorps(){
   const aBrouillon = Object.keys(br).length > 0;
   const nouvelle = `<tr data-i="${CT.vue.length}" class="${aBrouillon ? 'ct-brouillon' : 'ct-new'}"><td class="ct-fig" style="left:0;text-align:center"><i class="ti ti-plus" style="font-size:12px"></i></td>${
     COLS.map((c, j) => `<td data-c="${j}" class="${j < NB_FIGEES ? 'ct-fig' : ''}" style="${j < NB_FIGEES ? 'left:' + _gauche(j) + 'px;' : ''}">${
-      br[c.k] != null ? _e(c.type === 'date' ? dateFr(br[c.k]) : br[c.k]) : (j === 2 && !aBrouillon ? _T('Nouvelle commande : tapez ici…') : (j === 2 ? '<span style="color:#b45309">' + _T('← distributeur requis') + '</span>' : ''))}</td>`).join('')}</tr>`;
+      c.type === 'articles' && (br.modele || br.accessoire) ? htmlArticles([...(br.modele ? [{ type: 'fauteuil', designation: br.modele, quantite: 1 }] : []), ...String(br.accessoire || '').split(/\s*,\s*/).filter(Boolean).map(x => ({ type: 'accessoire', designation: x, quantite: 1 }))], false)
+      : br[c.k] != null ? _e(c.type === 'date' ? dateFr(br[c.k]) : br[c.k]) : (j === 2 && !aBrouillon ? _T('Nouvelle commande : tapez ici…') : (j === 2 ? '<span style="color:#b45309">' + _T('← distributeur requis') + '</span>' : ''))}</td>`).join('')}</tr>`;
   CT._doublons = ctDoublons();
   b.innerHTML = CT.vue.map(ligneHtml).join('') + nouvelle;
   const n = CT.vue.length, tot = CT.rows.length;
@@ -365,7 +352,7 @@ document.addEventListener('keydown', ev => {
   if (k === 'Home' && (ev.ctrlKey || ev.metaKey)) { CT.sel = { r: 0, c: 2 }; ctMontrerSel(); return ev.preventDefault(); }
   if (k === 'End' && (ev.ctrlKey || ev.metaKey)) { CT.sel = { r: max, c: 2 }; ctMontrerSel(); return ev.preventDefault(); }
   if (k === 'Enter' || k === 'F2') { ev.preventDefault(); return ctEditer(null); }
-  if ((k === 'Delete' || k === 'Backspace')) { ev.preventDefault(); return ctEnregistrer(CT.sel.r, CT.sel.c, ''); }
+  if ((k === 'Delete' || k === 'Backspace')) { ev.preventDefault(); if (COLS[CT.sel.c] && COLS[CT.sel.c].type === 'articles') return ctArticlesEditer(CT.sel.r); return ctEnregistrer(CT.sel.r, CT.sel.c, ''); }
   if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === 'z') { ev.preventDefault(); return ctAnnuler(); }
   if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === 'c') { ev.preventDefault(); return ctCopier(); }
   if ((ev.ctrlKey || ev.metaKey) && k.toLowerCase() === 'v') return;   // géré par l'événement « paste »
@@ -377,6 +364,7 @@ function ctEditer(premiereTouche){
   const c = COLS[CT.sel.c], td = cellule(CT.sel.r, CT.sel.c); if (!td) return;
   const r = CT.vue[CT.sel.r];   // undefined = ligne « nouvelle commande »
   if (c.k === 'docs_fre' && r && premiereTouche == null) return ctDocs(r.id);
+  if (c.type === 'articles') return ctArticlesEditer(CT.sel.r);
   if (c.ro) {
     if (r && r.client_id && ['adresse', 'client_tel', 'client_email', 'edi'].includes(c.k))
       toast(_T('Information de la fiche distributeur : double-cliquez sur ↗ ou modifiez la fiche client.'), 'ti-lock');
@@ -453,6 +441,12 @@ async function ctEnregistrer(iLigne, iCol, saisie, opts){
   const c = COLS[iCol]; if (!c || c.ro) return;
   const r = CT.vue[iLigne];
   let val; try { val = convertir(c, saisie); } catch (e) { toast(e.message, 'ti-alert-circle', 'var(--danger)'); return; }
+  if (c.type === 'articles') {   // valeur collée dans la colonne : reprise comme liste d'accessoires
+    if (!r) { CT.brouillon = CT.brouillon || {}; CT.brouillon.accessoire = val; return ctBrouillonArticles(); }
+    try { await API.updateCommande(r.id, { accessoire: val }); CT.miens[r.id] = Date.now(); majLigne(await API.get(`/commandes-tableur/ligne/${r.id}`)); ctMontrerSel(false); }
+    catch (e) { toast(_T('Non enregistré : ') + e.message, 'ti-alert-circle', 'var(--danger)'); }
+    return;
+  }
   if (!r) return ctBrouillon(c, val, opts);
   const corps = {};
   if (c.k === 'distributeur_nom') {
@@ -571,20 +565,31 @@ document.addEventListener('paste', async ev => {
     + (existantes ? '• ' + existantes + _T(' ligne(s) existante(s) modifiée(s)') + '\n' : '') + (nouvelles ? '• ' + nouvelles + _T(' nouvelle(s) commande(s) créée(s)') + '\n' : '')
     + _T('Les colonnes verrouillées (EDI, adresse, téléphone, e-mail) sont ignorées.'))) return;
   toast(_T('Collage en cours…'), 'ti-loader-2');
+  // Colonnes « virtuelles » du collage : comme dans le fichier Excel, Modèle et Accessoire sont deux colonnes
+  const VC = []; COLS.forEach((c, i) => { if (c.type === 'articles') VC.push({ i, sous: 'modele' }, { i, sous: 'accessoire' }); else VC.push({ i }); });
+  const v0 = VC.findIndex(x => x.i === debutC);
   let ok = 0, ko = 0;
   for (let i = 0; i < lignes.length; i++) {
     const r = CT.vue[debutR + i];
     if (r) {
+      const art = {};
       for (let j = 0; j < lignes[i].length; j++) {
-        const ci = debutC + j, c = COLS[ci]; if (!c || c.ro) continue;
+        const vc = VC[v0 + j]; if (!vc) continue;
+        if (vc.sous) { art[vc.sous] = String(lignes[i][j]).trim(); continue; }   // Modèle / Accessoire du fichier Excel
+        const ci = vc.i, c = COLS[ci]; if (!c || c.ro) continue;
         const v = lignes[i][j]; const avant = brut(r, c);
         if (String(v).trim() === avant) continue;
         try { await ctEnregistrer(debutR + i, ci, v, { silencieux: true }); ok++; } catch (_) { ko++; }
       }
+      if (Object.keys(art).length && (('modele' in art && art.modele !== (r.modele || '')) || ('accessoire' in art && art.accessoire !== (r.accessoire || '')))) {
+        try { await API.updateCommande(r.id, art); CT.miens[r.id] = Date.now(); majLigne(await API.get(`/commandes-tableur/ligne/${r.id}`)); ok++; } catch (_) { ko++; }
+      }
     } else {
       const d = {};
       for (let j = 0; j < lignes[i].length; j++) {
-        const c = COLS[debutC + j]; if (!c) continue;
+        const vc = VC[v0 + j]; if (!vc) continue;
+        if (vc.sous) { if (String(lignes[i][j]).trim()) d[vc.sous] = String(lignes[i][j]).trim(); continue; }
+        const c = COLS[vc.i]; if (!c) continue;
         // Téléphone / e-mail collés : servent à créer la fiche distributeur si elle n'existe pas encore
         if (c.k === 'client_tel' && lignes[i][j].trim()) { d.tel = lignes[i][j].trim(); continue; }
         if (c.k === 'client_email' && lignes[i][j].trim()) { d.email = lignes[i][j].trim().split(/[,;\s]+/)[0]; continue; }
@@ -773,12 +778,164 @@ async function ctDocsSauver(){
   catch (e) { toast(e.message, 'ti-alert-circle', 'var(--danger)'); }
 }
 
+// ── Colonne « Fauteuil / accessoires » : modification article par article ──────────
+// Un fauteuil ou un accessoire par ligne, avec sa quantité. Enregistre les cases Modèle / Accessoire
+// de la commande, et les lignes du bon de commande quand la commande en a (frais de port conservés).
+let _CTA = null;
+function _ctaLigne(a){
+  const f = a.type === 'fauteuil';
+  return `<div class="cta-r" style="display:grid;grid-template-columns:150px 1fr 80px ${_CTA && _CTA.refs ? '170px ' : ''}36px;gap:8px;align-items:center;margin-bottom:8px">
+    <select class="form-input cta-t" style="font-size:15px;${f ? 'color:#1d4ed8;font-weight:700' : ''}" onchange="this.style.color=this.value==='fauteuil'?'#1d4ed8':'';this.style.fontWeight=this.value==='fauteuil'?'700':''">
+      <option value="fauteuil" ${f ? 'selected' : ''}>${_T('Fauteuil')}</option><option value="accessoire" ${f ? '' : 'selected'}>${_T('Accessoire')}</option></select>
+    <input class="form-input cta-d" style="font-size:15px" value="${_e(a.designation || '')}" placeholder="${_T('Désignation')}">
+    <input class="form-input cta-q" type="number" min="1" style="font-size:15px;text-align:right" value="${_e(a.quantite || 1)}" title="${_T('Quantité')}">
+    ${_CTA && _CTA.refs ? `<input class="form-input cta-ref" style="font-size:13px;font-family:monospace" value="${_e(a.reference || '')}" placeholder="${_T('Référence')}">` : ''}
+    <button class="btn sm" onclick="this.closest('.cta-r').remove()" title="${_T('Retirer')}"><i class="ti ti-trash"></i></button></div>`;
+}
+function ctArticlesEditer(iLigne){
+  const r = CT.vue[iLigne];
+  let liste;
+  if (r) liste = articlesVisibles(r);
+  else { const b = CT.brouillon || {}; liste = [...(b.modele ? [{ type: 'fauteuil', designation: b.modele, quantite: 1 }] : []), ...String(b.accessoire || '').split(/\s*,\s*/).filter(Boolean).map(x => ({ type: 'accessoire', designation: x, quantite: 1 }))]; }
+  _CTA = { r, refs: !!(r && r.a_lignes) };
+  if (!liste.length) liste = [{ type: 'fauteuil', designation: '', quantite: 1 }];
+  showModal(`<div class="modal-header"><i class="ti ti-wheelchair" style="font-size:19px;color:#1d4ed8"></i><h2 style="flex:1">${_T('Fauteuil / accessoires')}${r ? ' — ' + _e(r.distributeur_nom || '') + (r.bdc ? ' · ' + _e(r.bdc) : '') : ''}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" style="font-size:15px">
+      <div style="font-size:13.5px;color:var(--text2);margin-bottom:10px">${_T('Un article par ligne. Le fauteuil apparaît en bleu dans le tableau, les accessoires en gris.')}${_CTA.refs ? ' ' + _T('Les lignes du bon de commande sont mises à jour (les frais de port sont conservés).') : ''}</div>
+      <div id="cta-l">${liste.map(_ctaLigne).join('')}</div>
+      <div style="display:flex;gap:8px;margin-top:6px">
+        <button class="btn sm" onclick="ctArtAjout('fauteuil')"><i class="ti ti-wheelchair"></i>${_T('Ajouter un fauteuil')}</button>
+        <button class="btn sm" onclick="ctArtAjout('accessoire')"><i class="ti ti-tool"></i>${_T('Ajouter un accessoire')}</button>
+        <span style="flex:1"></span>
+        <button class="btn" onclick="closeModal()">${_T('Annuler')}</button>
+        <button class="btn primary" id="cta-go" onclick="ctArtSauver()"><i class="ti ti-check"></i>${_T('Enregistrer')}</button></div>
+    </div>`);
+  const m = document.querySelector('#modal-area .modal'); if (m) { m.style.maxWidth = '820px'; m.style.width = '94vw'; }
+  setTimeout(() => { const d = document.querySelector('#cta-l .cta-d'); if (d) d.focus(); }, 60);
+}
+function ctArtAjout(type){
+  const l = $('cta-l'); if (!l) return;
+  l.insertAdjacentHTML('beforeend', _ctaLigne({ type, designation: '', quantite: 1 }));
+  const ds = l.querySelectorAll('.cta-d'); if (ds.length) ds[ds.length - 1].focus();
+}
+async function ctArtSauver(){
+  const rows = [...document.querySelectorAll('#cta-l .cta-r')].map(tr => ({ type: tr.querySelector('.cta-t').value, designation: tr.querySelector('.cta-d').value.trim(),
+    quantite: Math.max(1, parseInt(tr.querySelector('.cta-q').value) || 1), reference: ((tr.querySelector('.cta-ref') || {}).value || '').trim() })).filter(x => x.designation);
+  const f = rows.filter(x => x.type === 'fauteuil'), a = rows.filter(x => x.type !== 'fauteuil');
+  const modele = f.map(x => x.designation + (x.quantite > 1 ? ' x' + x.quantite : '')).join(' + ');
+  const accessoire = a.map(x => (x.quantite > 1 ? x.quantite + 'X ' : '') + x.designation).join(', ');
+  const r = _CTA && _CTA.r;
+  if (!r) { CT.brouillon = CT.brouillon || {}; CT.brouillon.modele = modele; CT.brouillon.accessoire = accessoire;
+    if (!modele) delete CT.brouillon.modele; if (!accessoire) delete CT.brouillon.accessoire; closeModal(); return ctBrouillonArticles(); }
+  const btn = $('cta-go'); if (btn) btn.disabled = true;
+  try {
+    if (r.a_lignes) {
+      const frais = (r.articles || []).filter(x => x.type === 'frais');
+      await API.saveCommandeLignes(r.id, [...rows, ...frais].map(x => ({ designation: x.designation, reference: x.reference || '', quantite: x.quantite || 1 })));
+    }
+    const corps = { modele, accessoire };
+    if (f.length === 1) corps.quantite = f[0].quantite;
+    await API.updateCommande(r.id, corps);
+    CT.miens[r.id] = Date.now();
+    if (!r.a_lignes) { CT.undo.push({ id: r.id, avant: { modele: r.modele || '', accessoire: r.accessoire || '' }, k: 'articles' }); if (CT.undo.length > 50) CT.undo.shift(); }
+    closeModal();
+    const i = majLigne(await API.get(`/commandes-tableur/ligne/${r.id}`));
+    const td = cellule(i, CT.sel.c); if (td) { td.classList.add('ct-ok'); setTimeout(() => td.classList.remove('ct-ok'), 1300); }
+    ctMontrerSel(false);
+    const w = $('ct-wrap'); if (w) w.focus({ preventScroll: true });
+  } catch (e) { if (btn) btn.disabled = false; toast(_T('Non enregistré : ') + e.message, 'ti-alert-circle', 'var(--danger)'); }
+}
+// Nouvelle ligne : articles saisis avant le distributeur → gardés en brouillon jusqu'à la création
+async function ctBrouillonArticles(){
+  if (!CT.brouillon || !CT.brouillon.distributeur_nom) { ctCorps(); return; }
+  const r = await ctCreer(CT.brouillon);
+  if (r) CT.brouillon = {};
+  ctCorps(); ctMontrerSel();
+}
+
+// ── Importer des devis / bons de commande Pennylane ───────────────────────────────
+// Liste des documents Pennylane de l'année (synchronisés toutes les 6 h). Chaque document coché
+// est recherché dans Pennylane (distributeur, fauteuil, accessoires, lignes) puis créé comme commande.
+let _DP = { liste: [], q: '', tous: false };
+async function ctDevisPennylane(){
+  _DP = { liste: [], q: '', tous: false };
+  showModal(`<div class="modal-header"><i class="ti ti-file-import" style="font-size:19px;color:var(--accent)"></i><h2 style="flex:1">${_T('Importer des devis Pennylane')} — ${CT.annee}</h2><button class="btn sm" onclick="closeModal()"><i class="ti ti-x"></i></button></div>
+    <div class="modal-body" style="font-size:15px">
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+        <input class="form-input" id="dp-q" placeholder="${_T('Rechercher : n°, distributeur, article…')}" style="flex:1;min-width:240px;font-size:15px" oninput="ctDpRecherche(this.value)">
+        <label style="font-size:14px;display:flex;gap:6px;align-items:center"><input type="checkbox" onchange="ctDpTous(this.checked)"> ${_T('Afficher aussi les déjà importés')}</label>
+        ${(typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.role === 'admin') ? `<button class="btn sm" id="dp-sync" onclick="ctDpSync(this)" title="${_T('Récupérer tout de suite les derniers devis de Pennylane')}"><i class="ti ti-refresh"></i>${_T('Actualiser')}</button>` : ''}
+      </div>
+      <div id="dp-liste" style="max-height:56vh;overflow:auto"><div style="color:var(--text3)"><i class="ti ti-loader-2"></i> ${_T('Chargement…')}</div></div>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
+        <span id="dp-prog" style="font-size:13.5px;color:var(--text3);margin-right:auto"></span>
+        <button class="btn" onclick="closeModal()">${_T('Fermer')}</button>
+        <button class="btn primary" id="dp-go" onclick="ctDpImporter(this)"><i class="ti ti-download"></i>${_T('Importer la sélection')}</button></div>
+    </div>`);
+  const m = document.querySelector('#modal-area .modal'); if (m) { m.style.maxWidth = '1150px'; m.style.width = '96vw'; }
+  try { _DP.liste = await API.get('/commandes-tableur/devis-pennylane?annee=' + CT.annee); ctDpListe(); }
+  catch (e) { const z = $('dp-liste'); if (z) z.innerHTML = `<div style="color:var(--danger)">${_e(e.message)}</div>`; }
+}
+function ctDpListe(){
+  const z = $('dp-liste'); if (!z) return;
+  const q = _DP.q.trim().toLowerCase();
+  const v = _DP.liste.filter(d => (_DP.tous || !d.commande_id) && (!q || [d.numero, d.distributeur, (d.contenu || []).join(' ')].join(' ').toLowerCase().includes(q)));
+  if (!v.length) { z.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text3)">${_DP.liste.length ? _T('Aucun devis à importer (tous sont déjà dans le suivi).') : _T('Aucun devis Pennylane pour ') + CT.annee + '.'}</div>`; return; }
+  const th = t => `<th style="text-align:left;padding:7px 8px;border-bottom:1px solid var(--border);font-size:13.5px;color:var(--text2);white-space:nowrap;position:sticky;top:0;background:var(--surface,#fff)">${t}</th>`;
+  const td = (t, st) => `<td style="padding:7px 8px;border-bottom:1px solid var(--border);vertical-align:top;${st || ''}">${t}</td>`;
+  const eur = n => n == null ? '' : Number(n).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
+  z.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:14.5px"><tr>${th('')}${th(_T('N°'))}${th(_T('Date'))}${th(_T('Distributeur'))}${th(_T('Contenu'))}${th(_T('Montant HT'))}${th(_T('Statut'))}</tr>` +
+    v.map(d => `<tr style="${d.commande_id ? 'opacity:.55' : ''}">
+      ${td(d.commande_id ? `<a href="#" onclick="event.preventDefault();closeModal();ctFiche(${d.commande_id})" title="${_T('Déjà importé — ouvrir la commande')}"><i class="ti ti-check" style="color:#16a34a"></i></a>` : `<input type="checkbox" class="dp-cb" value="${d.id}">`)}
+      ${td(`<span style="font-family:monospace;font-weight:600">${_e(d.numero || '')}</span><div style="font-size:12px;color:var(--text3)">${_e(d.type)}</div>`)}
+      ${td(_e(dateFr(d.date)), 'white-space:nowrap')}
+      ${td(_e(d.distributeur || '') + (d.fiche_connue ? '' : `<div style="font-size:12px;color:#b45309">${_T('nouvelle fiche distributeur')}</div>`))}
+      ${td((d.contenu || []).map(x => `<div>${_e(x)}</div>`).join('') || '<span style="color:var(--text3)">—</span>', 'font-size:13.5px')}
+      ${td(eur(d.montant), 'text-align:right;white-space:nowrap')}
+      ${td(_e(d.statut || ''), 'font-size:13px;color:var(--text2)')}</tr>`).join('') + '</table>';
+}
+function ctDpRecherche(v){ _DP.q = v; ctDpListe(); }
+function ctDpTous(b){ _DP.tous = !!b; ctDpListe(); }
+async function ctDpSync(btn){
+  btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader-2"></i> ' + _T('Actualisation…');
+  try { await API.post('/pennylane/sync-devis', {}); _DP.liste = await API.get('/commandes-tableur/devis-pennylane?annee=' + CT.annee); ctDpListe(); toast(_T('Devis Pennylane à jour'), 'ti-check', 'var(--success)'); }
+  catch (e) { toast(e.message, 'ti-alert-circle', 'var(--danger)'); }
+  btn.disabled = false; btn.innerHTML = '<i class="ti ti-refresh"></i>' + _T('Actualiser');
+}
+async function ctDpImporter(btn){
+  const ids = [...document.querySelectorAll('.dp-cb:checked')].map(c => +c.value);
+  const choix = _DP.liste.filter(d => ids.includes(d.id));
+  if (!choix.length) { toast(_T('Cochez au moins un devis'), 'ti-info-circle'); return; }
+  const nouvelles = choix.filter(d => !d.fiche_connue).length;
+  if (nouvelles && !confirm(nouvelles + _T(' devis concernent un distributeur sans fiche : une fiche sera créée (sav@eloflex.fr est prévenu). Continuer ?'))) return;
+  btn.disabled = true; const prog = $('dp-prog'); let ok = 0; const ko = [];
+  for (let i = 0; i < choix.length; i++) {
+    const dv = choix[i]; if (prog) prog.textContent = _T('Import ') + (i + 1) + ' / ' + choix.length + ' — ' + dv.numero + '…';
+    try {
+      const info = await API.get(`/commandes-tableur/bdc?numero=${encodeURIComponent(dv.numero)}`);
+      if (!info || !info.found) throw new Error(_T('introuvable dans Pennylane'));
+      const d = { distributeur_nom: (info.fiche && info.fiche.nom) || info.distributeur || dv.distributeur, bdc: info.numero || dv.numero,
+        date_commande: dv.date || new Date().toISOString().slice(0, 10), _pl: info };
+      if (info.modele) d.modele = info.modele;
+      if (info.accessoire) d.accessoire = info.accessoire;
+      const cree = await ctCreer(d, { silencieux: true });
+      if (!cree) throw new Error(_T('création refusée'));
+      if (info.lignes && info.lignes.length) { try { await API.saveCommandeLignes(cree.id, info.lignes); majLigne(await API.get(`/commandes-tableur/ligne/${cree.id}`)); } catch (_) {} }
+      dv.commande_id = cree.id; ok++;
+    } catch (e) { ko.push(dv.numero + ' : ' + e.message); }
+  }
+  btn.disabled = false; if (prog) prog.textContent = '';
+  ctCalculerVue(); ctCorps(); ctDpListe();
+  toast(ok + _T(' commande(s) importée(s)') + (ko.length ? ' — ' + ko.length + _T(' erreur(s)') : ''), ko.length ? 'ti-alert-triangle' : 'ti-check', ko.length ? 'var(--warning)' : 'var(--success)');
+  if (ko.length) alert(_T('Non importés :') + '\n' + ko.join('\n'));
+}
+
 // ── Rapprocher le fichier Excel de l'équipe (onglet de l'année affichée) ──────────
 // Aperçu d'abord : rien n'est modifié avant « Appliquer la sélection ».
 // À compléter (cases vides dans l'appli) : cochées par défaut · Différences : à cocher une par une
 // · Lignes absentes : création possible seulement si la fiche distributeur est reconnue.
 let _RX = null;
-const _libCol = k => (COLS.find(c => c.k === k) || {}).l || k;
+const _libCol = k => ({ modele: 'Fauteuil', accessoire: 'Accessoires' })[k] || (COLS.find(c => c.k === k) || {}).l || k;
 const _fmtVal = (k, v) => (k === 'date_commande' || k === 'date_livraison') ? dateFr(v) : String(v == null ? '' : v);
 function ctRapprocherExcel(){
   _RX = null;
@@ -875,5 +1032,5 @@ async function ctRxAppliquer(btn){
   render();
 }
 
-Object.assign(window, { ctReplier, ctBasculerArticles, ctRapprocherExcel, ctRxAnalyser, ctRxAppliquer, ctSupprimer, ctDocs, ctDocsListe, ctDocsEnvoyer, ctDocsStatut, ctDocsGerer, ctDocsSauver, renderCommandesTableur, ctAnnee, ctRecherche, ctFiltre, ctTrier, ctNouvelleLigne, ctFiche, ctRedim, ctLegende });
+Object.assign(window, { ctDpRecherche, ctDpTous, ctDevisPennylane, ctDpListe, ctDpSync, ctDpImporter, ctArticlesEditer, ctArtAjout, ctArtSauver, ctRapprocherExcel, ctRxAnalyser, ctRxAppliquer, ctSupprimer, ctDocs, ctDocsListe, ctDocsEnvoyer, ctDocsStatut, ctDocsGerer, ctDocsSauver, renderCommandesTableur, ctAnnee, ctRecherche, ctFiltre, ctTrier, ctNouvelleLigne, ctFiche, ctRedim, ctLegende });
 })();
