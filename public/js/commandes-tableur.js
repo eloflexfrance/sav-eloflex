@@ -173,6 +173,9 @@ async function renderCommandesTableur(ttl, c, a){
       #ct-tbl .ct-res{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}
       #ct-tbl th .ct-h{display:flex;align-items:center;gap:3px;cursor:pointer}
       #ct-tbl td.ct-art-c{white-space:normal;vertical-align:top;padding:4px 8px;height:auto}
+      #ct-tbl tbody tr td{border-bottom:2px solid #9aa5b1}
+      #ct-tbl tbody tr:nth-child(even):not(.ct-demo) td:not(.ct-fig){background-color:#f6f8fa}
+      #ct-tbl td.ct-art-c .ct-a+.ct-a{border-top:1px dashed rgba(0,0,0,.12)}
       #ct-tbl .ct-a{display:flex;align-items:baseline;gap:6px;line-height:1.4}
       #ct-tbl .ct-a i{font-size:15px;flex:none} #ct-tbl .ct-a.f i{color:#1d4ed8} #ct-tbl .ct-a.a i{color:#9ca3af}
       #ct-tbl .ct-a .ct-ad{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
