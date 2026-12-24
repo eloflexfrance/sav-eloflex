@@ -833,7 +833,9 @@ async function ctArtSauver(){
       const frais = (r.articles || []).filter(x => x.type === 'frais');
       await API.saveCommandeLignes(r.id, [...rows, ...frais].map(x => ({ designation: x.designation, reference: x.reference || '', quantite: x.quantite || 1 })));
     }
-    const corps = { modele, accessoire };
+    // Commande saisie à la main : les frais (non affichés) restent dans la case Accessoire
+    const fraisTxt = r.a_lignes ? '' : (r.articles || []).filter(x => x.type === 'frais').map(x => (x.quantite > 1 ? x.quantite + 'X ' : '') + x.designation).join(', ');
+    const corps = { modele, accessoire: [accessoire, fraisTxt].filter(Boolean).join(', ') };
     if (f.length === 1) corps.quantite = f[0].quantite;
     await API.updateCommande(r.id, corps);
     CT.miens[r.id] = Date.now();

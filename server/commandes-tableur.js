@@ -30,6 +30,16 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
   const FRAIS = /frais|\bport\b|livraison|exp[ée]dition|transport|shipping|\benvoi\b|colissimo|chronopost|remise|offert/i;
   const estChaise = (ref, des) => (_estFauteuil && _estFauteuil(ref, des)) || /^\s*(fauteuil|scooter)/i.test(des || '')
     || /eloflex\s+mod[eè]le|^\s*mod[eè]le\s+[a-z0-9+]{1,3}\b/i.test(des || '');
+  // Un article est un fauteuil seulement si son CONTENU le dit (référence fauteuil, « Fauteuil … », « Eloflex F », « Modèle L2 », « F »…),
+  // jamais à cause de sa place dans la case Modèle : beaucoup de commandes d'accessoires y portent « Batterie… », « Chargeur… ».
+  const MOTS_ACCESSOIRE = /batterie|chargeur|c[âa]ble|manette|joystick|roue|pneu|chambre|bandage|accoudoir|manchette|garde[- ]?boue|support|visserie|vis\b|housse|coussin|dossier|assise|tissu|toile|sac|sacoche|repose|palette|plaque|plastique|ceinture|appui|t[êe]ti[èe]re|moteur|frein|fourche|kit|option|pi[èe]ce|adaptateur|rampe|cl[ée]|bo[îi]tier|carte|contr[ôo]leur|t[ée]lescopique|poign[ée]e/i;
+  const NOM_MODELE = /^\s*(?:fauteuil\s+)?(?:eloflex\s+)?(?:mod[eè]le\s+)?(?:L2|L\+|L|R|F|P|D2|X|H2|H|C3|C|K|S1)(?=$|[\s(\-–,.])/i;
+  const estFauteuilArticle = (ref, des) => {
+    const d = String(des || '');
+    if (_estFauteuil && _estFauteuil(ref, d)) return true;            // référence fauteuil connue / « Fauteuil … »
+    if (/^\s*(fauteuil|scooter)/i.test(d) || NOM_MODELE.test(d)) return true;   // commence par « Fauteuil », « Eloflex F », « Modèle L2 », « F »…
+    return /eloflex\s+mod[eè]le/i.test(d) && !MOTS_ACCESSOIRE.test(d);           // « … Eloflex modèle F » sauf « Batterie Eloflex modèle X »
+  };
   const lireQte = (txt, defaut) => {
     let t = String(txt || '').replace(/\s+/g, ' ').trim(), q = null, m;
     if ((m = t.match(/^(\d{1,3})\s*[xX×*]\s*(.+)$/))) { q = +m[1]; t = m[2]; }
@@ -48,15 +58,15 @@ module.exports = function monterCommandesTableur(router, { db, statutCommande, s
       for (const l of L) {
         const d = String(l.d || '').trim(); if (!d) continue;
         if (FRAIS.test(d)) { out.push({ type: 'frais', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 }); continue; }   // conservées, non affichées
-        out.push({ type: (estChaise(l.r, d) || mods.includes(nz(d))) ? 'fauteuil' : 'accessoire', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 });
+        out.push({ type: estFauteuilArticle(l.r, d) ? 'fauteuil' : 'accessoire', designation: d, reference: l.r || '', quantite: parseInt(l.q) || 1 });
       }
       if (out.some(a => a.type !== 'frais')) return out;
       out.length = 0;
     }
     const mods = decouper(r.modele);
     mods.forEach((m, i) => { const a = lireQte(m, i === 0 && mods.length === 1 ? (parseInt(r.quantite) || 1) : 1);
-      if (a.designation) out.push({ type: i === 0 ? 'fauteuil' : 'accessoire', designation: a.designation, quantite: a.quantite }); });
-    decouper(r.accessoire).forEach(x => { const a = lireQte(x, 1); if (a.designation) out.push({ type: 'accessoire', designation: a.designation, quantite: a.quantite }); });
+      if (a.designation) out.push({ type: FRAIS.test(a.designation) ? 'frais' : estFauteuilArticle('', a.designation) ? 'fauteuil' : 'accessoire', designation: a.designation, quantite: a.quantite }); });
+    decouper(r.accessoire).forEach(x => { const a = lireQte(x, 1); if (a.designation) out.push({ type: FRAIS.test(a.designation) ? 'frais' : 'accessoire', designation: a.designation, quantite: a.quantite }); });
     return out;
   };
   const avecStatut = r => { const o = { ...r, statut_calc: statutCommande(r), articles: articlesDe(r), a_lignes: Array.isArray(r.lignes_bdc) && r.lignes_bdc.length > 0 }; delete o.lignes_bdc; return o; };
